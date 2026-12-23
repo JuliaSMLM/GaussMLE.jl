@@ -283,7 +283,7 @@ The kernel uses the Fisher matrix for both optimization and uncertainty estimati
      from the kernel) means F is singular to working precision. The Float32 accumulation
      over the box's pixels perturbs the entries of G by about that much, so a smaller
      pivot of a real matrix cannot be told from an exactly singular one (a tolerance of
-     `N * eps(T)` passes a simulated ROI, which then reports σ_x = 72 nm). There is no LU
+     `N * eps(T)` passes a simulated ROI, which then reports σ_x = 40 nm). There is no LU
      fallback, because F is positive semidefinite by construction and LU there only turns
      rounding into a number. Failed inversion: a `F_kk` that is not positive and finite, a failed Cholesky, or an inverse
      diagonal entry that is not positive and finite (no `max(0, ...)` on a variance).

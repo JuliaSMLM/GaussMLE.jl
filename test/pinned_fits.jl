@@ -2,11 +2,12 @@
 # position bound (applied on the host after the kernel) and a Fisher matrix singular to
 # working precision (decided in the kernel by `_invert_fisher`). The ROIs below are
 # rendered noise-free by SMLMSim: a Gaussian PSF on a 9 x 9 sCMOS camera (0.1 um pixels,
-# gain 1, offset 0, read noise 1 e-) with the emitter at or beyond the box edge, fitted
-# with GaussianXYNBS. The first (x 0.0, y 10.6 px, 2766 photons, PSF sigma 0.07 um,
-# background 414 per pixel) is fitted with y on its upper bound (11 px), and its Fisher
-# matrix is singular to working precision as well. Each of these fits meets its convergence
-# test (`n_converged`, or the kernel's flag), so it is the path itself that reports Inf.
+# gain 1, offset 0, read noise 1 e-) with the emitter beyond the box edge, fitted with
+# GaussianXYNBS. The first (x 5, y 12 px, 10,000 photons, PSF sigma 0.13 um, background 10
+# per pixel) lies 1 px beyond the upper y bound (11 px), so the likelihood rises up to the
+# bound, and its Fisher matrix there can be inverted: only the bound makes it report Inf.
+# Each of these fits meets its convergence test (`n_converged`, or the kernel's flag), so it
+# is the path itself that reports Inf.
 using Test, GaussMLE, SMLMData, StaticArrays, Random
 using MicroscopePSFs: GaussianPSF
 using SMLMSim: gen_images, poisson_noise
@@ -26,7 +27,7 @@ end
 
 @testset "Fits on a bound and singular Fisher matrices" begin
     zp_batch = ROIBatch(
-        sim_roi(0.0f0, 10.6f0, 2766, 414.0, 0.07), Int32[1], Int32[1], Int32[1], SIM_CAMERA
+        sim_roi(5.0f0, 12.0f0, 10000, 10.0, 0.13), Int32[1], Int32[1], Int32[1], SIM_CAMERA
     )
     emitter_sigmas(e) = (e.σ_x, e.σ_y, e.σ_photons, e.σ_bg, e.σ_σ)
 
@@ -44,9 +45,9 @@ end
         # The emitter is just beyond the first row (x 8.8, y -0.9 px, PSF sigma 0.05 um,
         # 57163 photons, background 9.8). No position ends on a bound, but the Fisher matrix
         # is singular to working precision. At the fit's end point its smallest Jacobi-scaled
-        # Cholesky pivot is about 21 to 23 eps on the CPU paths of KernelAbstractions 0.9 and
-        # 0.10: above N * eps, where that tolerance reports sigma_x = 72 nm (finite, and
-        # plausible) and sigma_y = 1.5 um, and at or below n_pixels * eps, the accumulation
+        # Cholesky pivot is about 20 to 23 eps on the CPU paths of KernelAbstractions 0.9 and
+        # 0.10: above N * eps, where that tolerance reports sigma_x = 40 nm (finite, and
+        # plausible) and sigma_y = 1.2 um, and at or below n_pixels * eps, the accumulation
         # error of the Float32 sum over the box's pixels. The pivot is rounding noise and
         # moves with the platform; the constructed matrix in the `_invert_fisher` test below
         # holds that band on every path.

@@ -254,9 +254,9 @@ end has no fixed start on its side; with a weakly astigmatic PSF, whose two side
 look alike, its fit then often ends on the other side, which lies within `0.2 R` of the end.
 On simulated pairs of ROIs of such a PSF, its focus 0.075 µm inside the end of a 1 µm range,
 the joint fit ended more than 0.03 µm in z from a fit from 81 starts over the whole range for
-up to half of the emitters 0.015 to 0.055 µm from the end without this start, and for at most
-4 of 300 with it, at 20,000 photons. At 2,000 photons it changes little (7 to 9 % of these
-fits end at the other maximum with it, 10 to 14 % without): there the two sides of focus
+up to 62 % of the emitters 0.015 to 0.055 µm from the end without this start, and for at most
+11 of 300 with it, at 20,000 photons. At 2,000 photons it changes little (7 to 10 % of these
+fits end at the other maximum with it, 10 to 16 % without): there the two sides of focus
 differ by less than the margin below, the 81-start fit itself lies more than 0.03 µm from the
 truth for most of these ROIs, and the noise decides the side of focus. Fits away from the
 ends take no more time.
@@ -282,25 +282,26 @@ z. The bound, 13 to 17 there, keeps the earlier fit on such ROIs. A pixel whose 
 hundreds of times its expected count (a hot pixel) rounds by more on its own, about 1 for
 18,000 counts on an expected 20, in a fit its p-value rejects. On six simulated calibrations, 20,000 one-image fits, a margin
 of 0.5 missed the highest maximum by more than 0.5 as often as a comparison in double
-precision down to 1e-4 (50 fits, against 81 with the fixed starts alone and 74 with a margin
-of 1) and put fewer fits on the z bound (177 against 223).
+precision down to 1e-4 (73 fits, against 158 with the fixed starts alone and 108 with a margin
+of 1) and put fewer fits on the z bound (221 against 257).
 
 That higher maximum is not always nearer the truth, and at low counts it is often on the bound
 itself. On one image of the same PSF and range, 9 x 9 ROIs, background 20, 300 emitters at
-each of z = -0.06, 0, 0.02, 0.04 and 0.06 µm from focus, the end start brought 211 more of the
-1,500 fits within 0.03 µm of the truth at 20,000 photons, with 5 more on the z bound; at 5,000
-photons 36 more within 0.03 µm and 59 more on the bound; at 2,000 photons 10 more and 43 more.
-Emitters on the far side of focus lose a few: at z = -0.06 µm, 113 of 300 fits ended within
-0.03 µm of the truth at 2,000 photons with the end start and 117 without, 186 and 204 at 5,000,
-289 and 291 at 20,000. Each changed fit is the one the data favor (the higher likelihood); a
+each of z = -0.06, 0, 0.02, 0.04 and 0.06 µm from focus, the end start brought 265 more of the
+1,500 fits within 0.03 µm of the truth at 20,000 photons, with 15 more on the z bound; at 5,000
+photons 54 more within 0.03 µm and 75 more on the bound; at 2,000 photons 11 more and 61 more.
+Emitters on the far side of focus lose a few: at z = -0.06 µm, 103 of 300 fits ended within
+0.03 µm of the truth at 2,000 photons with the end start and 109 without, 196 and 212 at 5,000,
+296 and 297 at 20,000. Each changed fit is the one the data favor (the higher likelihood); a
 fit on the bound reports infinite uncertainties, so filtering on finite uncertainties removes
 it.
 
-`starts = 1` fits from the scan start alone, which often settles in a wrong z basin of a
-defocused ROI: on simulated 15 px ROIs of an aberrated vector PSF at |z| 0.4 to 0.5 µm,
-one start ended more than 0.05 below the best log-likelihood found in 116 of 400 fits and
-the default in none. The fit is Levenberg-Marquardt on the full
-Fisher matrix, climbing the Poisson likelihood (IdealCamera) or the Poisson-shifted
+`starts = 1` fits from the scan start alone, which can settle in a wrong z basin of a
+defocused ROI: on simulated 15 px ROIs of an aberrated vector PSF focused 0.6 µm above the
+coverslip, with emitters 0.4 to 0.5 µm from focus, one start ended more than 0.05 below the
+best log-likelihood found in 96 of 1,000 fits on the side of focus away from the coverslip
+and in none of 1,000 on the other side, and the default in none. The fit is
+Levenberg-Marquardt on the full Fisher matrix, climbing the Poisson likelihood (IdealCamera) or the Poisson-shifted
 likelihood `(d + v) log(μ + v) - (μ + v)` with `v` the read-noise variance (sCMOS). The
 default constraints cap x and y steps at 1 pixel and z steps at 0.05 µm; photon and
 background steps are not capped (photons ≥ 1, background ≥ 0.01). A parameter on a bound

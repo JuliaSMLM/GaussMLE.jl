@@ -1,12 +1,15 @@
-# SplinePSFModel fits from several z starts. One Levenberg-Marquardt start often sits in the
+# SplinePSFModel fits from several z starts. One Levenberg-Marquardt start can sit in the
 # wrong basin of a defocused ROI; the default (the scan start plus fixed z starts, one per
 # 0.4 µm over the central 80 % of z_range) recovers it. Scene: a vector PSF with mismatched
 # media (n_medium 1.335, coverslip and immersion 1.516) and Noll 5/6/7/11 aberrations of
-# 0.25/-0.15/0.12/0.08 rad, a 15 px box of 0.1 µm pixels, 3000 photons, background 10, 400
-# ROIs at z -0.5..-0.4 and +0.4..+0.5 µm, z_range (-0.6, 0.6). In the probe (probe6.jl),
-# starts = 1 ended more than 0.05 below the reference for 101 of 200 fits at -0.5..-0.4
-# and 15 of 200 at +0.4..+0.5; the default had 0 of 400. The reference is the better of the
-# LM fit from the true parameters at 200 iterations and the fits themselves.
+# 0.25/-0.15/0.12/0.08 rad, the stage moved 0.85 µm toward the objective so that the focus
+# lies about 0.6 µm above the coverslip, a 15 px box of 0.1 µm pixels, 3000 photons,
+# background 10, z_range (0, 1.2), and 200 ROIs in each band 0.4 to 0.5 µm from focus. Every
+# depth is above the coverslip (z >= 0): below it, a vector PSF whose NA exceeds the sample's
+# index holds more light than was emitted. On 1,000 ROIs per band, starts = 1 ended more than
+# 0.05 below the reference in none of the fits on the coverslip's side of focus and in 77 to
+# 96 on the other side; the default in none. The reference is the better of the LM fit from
+# the true parameters at 200 iterations and the fits themselves.
 using Test, GaussMLE, MicroscopePSFs, SMLMData, StaticArrays, Random
 using SMLMSim: poisson_noise
 
@@ -18,14 +21,12 @@ using SMLMSim: poisson_noise
     zc.phase[11] = 0.08
     vpsf = VectorPSF(
         1.4, 0.68; base_zernike = zc, n_medium = 1.335, n_coverslip = 1.516,
-        n_immersion = 1.516
+        n_immersion = 1.516, z_stage = 0.85
     )
-    spline = SplinePSF(
-        vpsf; lateral_range = 1.2, axial_range = 0.7, lateral_step = 0.1, axial_step = 0.1
-    )
+    spline = SplinePSF(vpsf, -1.2:0.1:1.2, -1.2:0.1:1.2, 0.0:0.1:1.3)
     px, box, n = 0.1, 15, 400
     photons, bg = 3000.0, 10.0
-    z_range = (-0.6, 0.6)
+    z_range = (0.0, 1.2)
     model_one = SplinePSFModel(spline; pixel_size = px, z_range, starts = 1)
     model_default = SplinePSFModel(spline; pixel_size = px, z_range)
     @test model_default.starts == 5
@@ -36,7 +37,7 @@ using SMLMSim: poisson_noise
     truth = [
         (
             8 + rand(rng) - 0.5, 8 + rand(rng) - 0.5,
-            (k <= n ÷ 2 ? -0.5 : 0.4) + 0.1rand(rng),
+            (k <= n ÷ 2 ? 0.1 : 1.0) + 0.1rand(rng),
         ) for k in 1:n
     ]
     signal = zeros(Float32, box, box, n)
@@ -87,8 +88,8 @@ using SMLMSim: poisson_noise
     end
 
     for (name, s, min_short) in (
-            ("z -0.5..-0.4 µm", 1:(n ÷ 2), 50),
-            ("z +0.4..+0.5 µm", (n ÷ 2 + 1):n, 0),
+            ("z 0.1..0.2 µm", 1:(n ÷ 2), 0),
+            ("z 1.0..1.1 µm", (n ÷ 2 + 1):n, 5),
         )
         @testset "$name" begin
             short_one = count(>(0.05), reference[s] .- fitted[1][s])

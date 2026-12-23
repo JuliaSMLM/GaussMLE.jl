@@ -113,8 +113,8 @@ end of `z_range` is followed by one more start at that end: a fit usually stays 
 it starts on, and the fixed starts reach only to `0.1 R` from each end, so an emitter between
 a focus near an end and that end has no fixed start on its side. Each start costs one more
 Levenberg-Marquardt fit. On
-simulated ROIs of an aberrated vector PSF at |z| 0.4 to 0.5 µm, `starts = 1` ended more
-than 0.05 below the best log-likelihood in 116 of 400 fits, the default in none. Each fit is
+simulated ROIs of an aberrated vector PSF 0.4 to 0.5 µm from focus, `starts = 1` ended more
+than 0.05 below the best log-likelihood in 96 of 2,000 fits, the default in none. Each fit is
 Levenberg-Marquardt on the full Fisher matrix, climbing the Poisson likelihood
 (IdealCamera) or the Poisson-shifted likelihood `(d + v) log(μ + v) - (μ + v)` with `v`
 the read-noise variance (sCMOS). The
@@ -206,10 +206,10 @@ end
 # its side. Its fit can then end on the other side, at the mirror of the emitter about the
 # focus, within 0.2 R of the end. On simulated pairs of a weakly astigmatic PSF whose focus
 # lies 0.075 µm inside the end of a 1 µm range, the joint fit with the fixed starts ended
-# more than 0.03 µm in z from a fit from 81 starts over the whole range for up to half of
-# the emitters between the focus and the end; with this start, for at most 4 of 300 at 20,000
-# photons (a threshold of 0.2 R left one in 300 more). At 2,000 photons 7 to 9 % still end
-# at the other maximum (10 to 14 % without this start), whose likelihood is within the margin
+# more than 0.03 µm in z from a fit from 81 starts over the whole range for up to 62 % of
+# the emitters between the focus and the end; with this start, for at most 11 of 300 at 20,000
+# photons (a threshold of 0.2 R left one in 300 more). At 2,000 photons 7 to 10 % still end
+# at the other maximum (10 to 16 % without this start), whose likelihood is within the margin
 # of `_end_start_wins` of the higher one; there the 81-start fit itself lies more than
 # 0.03 µm from the truth for most of these ROIs: the noise decides the side of focus, not
 # the starts. Starts at both ends on every fit cleared the same cases at 1.5 times the fit
