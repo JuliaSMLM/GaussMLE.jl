@@ -351,15 +351,25 @@ function _mark_pinned_fits!(
     return nothing
 end
 
+# Whether every value is finite. x - x is 0 for a finite x and NaN otherwise, so one sum tells,
+# in a loop without branches that vectorizes: every fit call makes this test on all its data.
+function _all_finite(data::Array{Float32})
+    total = 0.0f0
+    @inbounds @simd for i in eachindex(data)
+        total += data[i] - data[i]
+    end
+    return iszero(total)
+end
+
 # A ROI with a NaN or infinite pixel holds nothing a fit can describe, whatever point its fit
 # ended at (an infinite pixel can leave a finite one): its uncertainties become `Inf`, its
 # covariances zero and its statistic NaN (a p-value of 0, `_gof_pvalues`), and it does not
-# count as converged. The sum is a fast test for the usual case, every pixel finite.
+# count as converged.
 function _mark_nonfinite_rois!(
         uncertainties::Matrix{Float32}, covariances::Matrix{Float32},
         chi2::Vector{Float32}, converged::AbstractVector{UInt8}, data::Array{Float32}
     )
-    iszero(sum(x -> x - x, data; init = 0.0f0)) && return nothing
+    _all_finite(data) && return nothing
     for (i, roi) in enumerate(eachslice(data; dims = ndims(data)))
         all(isfinite, roi) && continue
         uncertainties[:, i] .= Inf32

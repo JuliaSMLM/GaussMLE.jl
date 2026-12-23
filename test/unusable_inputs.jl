@@ -54,6 +54,18 @@ using GaussMLE: StaticArrays.SVector
         end
     end
 
+    @testset "one non-finite value anywhere is found" begin
+        values = rand(Float32, 7, 7, 5)
+        @test GaussMLE._all_finite(values)
+        for bad in (NaN32, Inf32, -Inf32), i in eachindex(values)
+            data = copy(values)
+            data[i] = bad
+            GaussMLE._all_finite(data) && error("missed $bad at $i")
+        end
+        @test GaussMLE._all_finite(fill(floatmax(Float32), 7, 7, 5))
+        @test GaussMLE._all_finite(zeros(Float32, 0, 0, 0))
+    end
+
     @testset "a NaN in the camera gain map gives p = 0 where a ROI covers it" begin
         corners = Int32[1 40; 1 40]
         batch = generate_roi_batch(scmos(0.5f0), psf; n_rois = 2, corners, seed = 1)
