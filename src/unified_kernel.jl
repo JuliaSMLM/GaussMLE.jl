@@ -362,12 +362,10 @@ end
     chi2_sum, H = acc
     # variance = model + readout variance (zero for IdealCamera)
     variance = model + v
-    # Pearson statistic (d - mu)^2 / variance, for both cameras. A NaN variance (a fit of a
-    # ROI with a NaN pixel ends at NaN parameters) is not skipped: it makes the statistic
-    # NaN, which `_gof_pvalues` reports as 0.
-    if !(variance <= zero(T))
-        chi2_sum += (d - model)^2 / variance
-    end
+    # Pearson statistic (d - mu)^2 / variance, for both cameras. A pixel without variance adds
+    # nothing (d - d is 0), but a NaN or infinite value always reaches the sum, which
+    # `_mark_unfitted!` looks for.
+    chi2_sum += variance <= zero(T) ? d - d : (d - model)^2 / variance
     # Fisher Information Matrix (for CRLB) - need full matrix here, over the pixels the
     # fit's own Fisher matrix uses (for sCMOS that includes a pixel whose expected count is
     # zero, which the read-noise variance still makes informative)

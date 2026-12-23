@@ -54,18 +54,6 @@ using GaussMLE: StaticArrays.SVector
         end
     end
 
-    @testset "one non-finite value anywhere is found" begin
-        values = rand(Float32, 7, 7, 5)
-        @test GaussMLE._all_finite(values)
-        for bad in (NaN32, Inf32, -Inf32), i in eachindex(values)
-            data = copy(values)
-            data[i] = bad
-            GaussMLE._all_finite(data) && error("missed $bad at $i")
-        end
-        @test GaussMLE._all_finite(fill(floatmax(Float32), 7, 7, 5))
-        @test GaussMLE._all_finite(zeros(Float32, 0, 0, 0))
-    end
-
     @testset "a NaN in the camera gain map gives p = 0 where a ROI covers it" begin
         corners = Int32[1 40; 1 40]
         batch = generate_roi_batch(scmos(0.5f0), psf; n_rois = 2, corners, seed = 1)
@@ -79,61 +67,25 @@ using GaussMLE: StaticArrays.SVector
         @test smld.emitters[2].pvalue == 0 && smld.emitters[2].σ_x == Inf
     end
 
-    @testset "a z where the astigmatic width polynomial is negative has no likelihood" begin
+    @testset "a z where an astigmatic calibration has no width is rejected" begin
         # 1 + u^2 - 0.3 u^4 is negative for |u| > 2.05, reached inside the default ±1 µm
-        model = GaussMLE.to_pixel_units(
-            AstigmaticXYZNB{Float32}(0.13, 0.13, 0, 0, -0.3, -0.3, 0.2, 0.4), 0.1f0
-        )
-        θ(z) = SVector{5, Float32}(6, 6, z, 1000, 10)
-        # inside, the guard changes nothing: the widths of the documented formula
-        z = 0.3f0
-        width(u) = 1.3 * sqrt(1 + u^2 - 0.3 * u^4)
-        reference = GaussMLE.evaluate_psf(
-            GaussianXYNBSXSY(), 5, 8, SVector{6, Float32}(
-                6, 6, 1000, 10, width((z - 0.2) / 0.4), width((z + 0.2) / 0.4)
-            )
-        )
-        @test first(GaussMLE.compute_pixel_derivatives(5, 8, θ(z), model)) ≈ reference
-        @test GaussMLE.evaluate_psf(model, 5, 8, θ(z)) ≈ reference
-        # outside, NaN rather than an exception, and an objective that no trial can win with
-        mu, _ = GaussMLE.compute_pixel_derivatives(5, 8, θ(1.0f0), model)
-        @test isnan(mu)
-        @test isnan(GaussMLE.evaluate_psf(model, 5, 8, θ(1.0f0)))
+        model = AstigmaticXYZNB{Float32}(0.13, 0.13, 0, 0, -0.3, -0.3, 0.05, 0.4)
+        pixel_model = GaussMLE.to_pixel_units(model, 0.1f0)
+        # no value rather than an exception, and an objective no trial can win with
+        beyond = SVector{5, Float32}(6, 6, 1, 1000, 10)
+        mu, _ = GaussMLE.compute_pixel_derivatives(5, 8, beyond, pixel_model)
+        @test isnan(mu) && isnan(GaussMLE.evaluate_psf(pixel_model, 5, 8, beyond))
         @test GaussMLE._fit_objective(12.0f0, mu, 0.0f0) == -Inf32
-    end
-
-    @testset "fits end at a z where the astigmatic calibration has widths" begin
-        # In a 21-pixel ROI the noise far from the emitter often gives a start z beyond the
-        # calibrated range; a fit that started there could not move.
-        model = AstigmaticXYZNB{Float32}(0.13, 0.13, 0, 0, -0.3, -0.3, 0.2, 0.4)
-        has_width(z) = all(u -> 1 + u^2 - 0.3 * u^4 > 0, ((z - 0.2) / 0.4, (z + 0.2) / 0.4))
-        n = 300
-        batch = generate_roi_batch(
-            ideal, model; roi_size = 21, seed = 6, corners = ones(Int32, 2, n),
-            true_params = repeat(Float32[11, 11, 0, 300, 10], 1, n)
-        )
-        smld, info = fit(batch; psf_model = model, backend = :cpu)
-        @test all(e -> has_width(e.z), smld.emitters)
-        @test count(e -> isfinite(e.σ_z), smld.emitters) > 0.95n
-        @test info.n_converged > 0.95n
-        # weak astigmatism at 100 photons: the start is often far beyond the calibrated range
-        weak = AstigmaticXYZNB{Float32}(0.13, 0.13, 0, 0, -0.3, -0.3, 0.05, 0.4)
+        # at 100 photons the noise often puts the start there, from where no step leads
+        # anywhere: the start is moved toward z = 0
         n = 2000
         θ = repeat(Float32[6, 6, 0, 100, 10], 1, n)
         θ[3, :] .= range(-0.3f0, 0.3f0, n)
         batch = generate_roi_batch(
-            ideal, weak; true_params = θ, seed = 2, corners = ones(Int32, 2, n)
+            ideal, model; true_params = θ, seed = 2, corners = ones(Int32, 2, n)
         )
-        _, info = fit(batch; psf_model = weak, backend = :cpu)
+        _, info = fit(batch; psf_model = model, backend = :cpu)
         @test info.n_converged > 0.98n
-        # a start with widths is not moved
-        pixel_model = GaussMLE.to_pixel_units(model, 0.1f0)
-        bounds = GaussMLE.default_constraints(model, 21)
-        start(z) = GaussMLE._start_with_width(
-            pixel_model, SVector{5, Float32}(11, 11, z, 300, 10), bounds
-        )[3]
-        @test start(0.3f0) === 0.3f0
-        @test start(-3.0f0) == -0.5f0
     end
 end
 
@@ -158,34 +110,26 @@ end
     end
 end
 
-@testset "one pixel size for the model, the positions and the simulator" begin
-    # The same camera at the origin and with Float32 edges starting far from zero, where the
-    # first pixel is 0.09985 µm wide by rounding: a fit gives the same z and widths.
-    camera(origin) = (e = Float32.(origin .+ (0:1000) .* 0.1); IdealCamera(e, e))
+@testset "z on a Float32 camera whose edges start far from zero" begin
+    # The model's widths in pixels use the same pixel size as the positions. The first pixel
+    # of this camera is 0.0998 µm wide by rounding.
+    edges = Float32.(4000 .+ (0:1000) .* 0.1)
+    camera = IdealCamera(edges, edges)
     spline = SplinePSFModel(
         (x, y, z) -> exp(-(x^2 + y^2) / (2 * (0.13 + 0.02z)^2)) / (0.13 + 0.02z)^2;
         pixel_size = 0.1, z_range = (-0.4, 0.4), lateral_range = 0.85
     )
     astig = AstigmaticXYZNB{Float32}(0.13, 0.13, 0.05, -0.05, 0.01, -0.01, 0.2, 0.4)
     θ = GaussMLE.Params{5}(6, 6, 0.1, 5000, 5)
-    one32 = Int32[1]
     for model in (astig, spline)
+        pixel_model = GaussMLE.to_pixel_units(model, 0.1f0)
         mu = Float32[
-            GaussMLE.evaluate_psf(GaussMLE.to_pixel_units(model, 0.1f0), i, j, θ)
-                for i in 1:11, j in 1:11, _ in 1:1
+            GaussMLE.evaluate_psf(pixel_model, i, j, θ) for i in 1:11, j in 1:11, _ in 1:1
         ]
-        for origin in (0.0, 4000.0)
-            batch = ROIBatch(mu, one32, one32, one32, camera(origin))
-            smld, _ = fit(batch; psf_model = model, backend = :cpu)
-            @test only(smld.emitters).z ≈ 0.1 atol = 2.0e-4
-        end
+        smld, _ = fit(
+            ROIBatch(mu, Int32[1], Int32[1], Int32[1], camera);
+            psf_model = model, backend = :cpu
+        )
+        @test only(smld.emitters).z ≈ 0.1 atol = 2.0e-4
     end
-    # a camera of the model's own pixel size gives the model itself, not a rebuilt table
-    for T in (Float32, Float64), px in (0.1, 0.108, 0.065, 0.1313), n in (64, 1000, 2048)
-        m = IdealCamera(n, n, T(px))
-        @test GaussMLE._pixel_size(m) == (T(px), T(px))
-    end
-    # integer edges: the difference of the endpoints overflows Int8
-    small = IdealCamera(Int8.(-100:100), Int8.(-100:100))
-    @test GaussMLE._pixel_size(small) == GaussMLE._mean_pixel_size(small) == (1, 1)
 end

@@ -220,20 +220,10 @@ function _generate_corners(
         spacing_x = max(1, min_spacing, (max_x - 1) ÷ n_grid)
         spacing_y = max(1, min_spacing, (max_y - 1) ÷ n_grid)
 
-        idx = 1
-        for j in 1:spacing_y:max_y
-            for i in 1:spacing_x:max_x
-                if idx <= n_rois
-                    corners[1, idx] = i
-                    corners[2, idx] = j
-                    idx += 1
-                end
-            end
-        end
-        # The sensor can hold fewer places than ROIs: use them again in order
-        n_places = idx - 1
-        for k in idx:n_rois
-            corners[:, k] = corners[:, k - n_places]
+        # x runs fastest; a sensor with fewer places than ROIs uses them again in order
+        places = vec(collect(Iterators.product(1:spacing_x:max_x, 1:spacing_y:max_y)))
+        for k in 1:n_rois
+            corners[:, k] .= places[mod1(k, length(places))]
         end
 
     elseif mode == :clustered

@@ -267,14 +267,12 @@ end
 
 # Goodness-of-fit p-values from the Pearson statistic `chi2` = sum (d - mu)^2 / variance
 # over a fit's pixels, against chi-squared with `df` degrees of freedom. `ccdf` keeps the
-# upper tail exact where `1 - cdf` rounds to zero in Float32. A NaN statistic (a ROI with a
-# NaN or infinite pixel, or a fit that ended where the model has no value) gets 0: nothing was
-# fitted, so no p-value cut may keep it. No fits,
-# no p-values, whatever `df` is (an empty batch can have boxes of 0 pixels).
+# upper tail exact where `1 - cdf` rounds to zero in Float32. An empty batch can have boxes of
+# 0 pixels, for which there is no distribution.
 function _gof_pvalues(chi2::AbstractVector{Float32}, df::Integer)
     isempty(chi2) && return Float32[]
     dist = Chisq(df)
-    return Float32[isnan(c) ? 0.0f0 : Float32(ccdf(dist, Float64(c))) for c in chi2]
+    return Float32[Float32(ccdf(dist, Float64(c))) for c in chi2]
 end
 
 """
@@ -351,30 +349,18 @@ function _mark_pinned_fits!(
     return nothing
 end
 
-# Whether every value is finite. x - x is 0 for a finite x and NaN otherwise, so one sum tells,
-# in a loop without branches that vectorizes: every fit call makes this test on all its data.
-function _all_finite(data::Array{Float32})
-    total = 0.0f0
-    @inbounds @simd for i in eachindex(data)
-        total += data[i] - data[i]
-    end
-    return iszero(total)
-end
-
-# A ROI with a NaN or infinite pixel holds nothing a fit can describe, whatever point its fit
-# ended at (an infinite pixel can leave a finite one): its uncertainties become `Inf`, its
-# covariances zero and its statistic NaN (a p-value of 0, `_gof_pvalues`), and it does not
-# count as converged.
-function _mark_nonfinite_rois!(
+# A fit without a finite Pearson statistic describes nothing: its ROI has a NaN or infinite
+# pixel, or the model has no value at its end point. Its uncertainties become `Inf`, its
+# covariances zero and its statistic `Inf` (a p-value of 0), and it does not count as converged.
+function _mark_unfitted!(
         uncertainties::Matrix{Float32}, covariances::Matrix{Float32},
-        chi2::Vector{Float32}, converged::AbstractVector{UInt8}, data::Array{Float32}
+        chi2::Vector{Float32}, converged::AbstractVector{UInt8}
     )
-    _all_finite(data) && return nothing
-    for (i, roi) in enumerate(eachslice(data; dims = ndims(data)))
-        all(isfinite, roi) && continue
+    for i in eachindex(chi2)
+        isfinite(chi2[i]) && continue
         uncertainties[:, i] .= Inf32
         covariances[:, i] .= 0.0f0
-        chi2[i] = NaN32
+        chi2[i] = Inf32
         converged[i] = 0x00
     end
     return nothing
@@ -831,7 +817,7 @@ function _run_mle_kernel!(
     end
 
     _mark_pinned_fits!(uncertainties, covariances, results, constraints, fitter.psf_model)
-    _mark_nonfinite_rois!(uncertainties, covariances, chi2, converged, data)
+    _mark_unfitted!(uncertainties, covariances, chi2, converged)
     return (actual_backend, device_id, actual_batch_size, actual_n_batches)
 end
 
