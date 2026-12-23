@@ -3,8 +3,8 @@ Camera-aware simulator with PSF-specific defaults
 Generates ROIBatch with appropriate noise models based on camera type
 """
 
-# PSF-specific default parameters, for an 11-pixel ROI (`_generate_default_params` moves x and
-# y to the center of the ROI)
+# PSF-specific default parameters; x and y are for an 11-pixel ROI, and
+# `_generate_default_params` replaces them with the center of the ROI
 get_default_params(::GaussianXYNB) = Float32[6.0, 6.0, 1000.0, 10.0]
 get_default_params(::GaussianXYNBS) = Float32[6.0, 6.0, 1000.0, 10.0, 1.3]
 get_default_params(::GaussianXYNBSXSY) = Float32[6.0, 6.0, 1000.0, 10.0, 1.3, 1.3]

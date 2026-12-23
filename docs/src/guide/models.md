@@ -133,9 +133,19 @@ The PSF width varies with z according to:
 \sigma_y(z) = \sigma_{y0} \sqrt{1 + \left(\frac{z+\gamma}{d}\right)^2 + A_y\left(\frac{z+\gamma}{d}\right)^3 + B_y\left(\frac{z+\gamma}{d}\right)^4}
 ```
 
-The fit searches z within ±1 µm by default. A negative `Bx` or `By` can take the polynomial
-under a square root below zero inside that range, away from the calibrated z; the model has no
-width there and the fit rejects such z.
+The fit searches z within ±1 µm by default. With a negative `Bx` or `By` the polynomial under a
+square root turns over away from the calibrated z and can go below zero. Below zero the model
+has no width and the fit rejects such z. Between the turnover and there the widths shrink
+again, so a second z can describe the same image about as well, and the fit can end there with
+finite uncertainties and a good p-value. Set the z bounds to the calibrated range:
+
+```julia
+bounds = GaussMLE.default_constraints(psf, 11)  # the ROI size
+lower, upper = collect(bounds.lower), collect(bounds.upper)
+lower[3], upper[3] = -0.45, 0.45                # the calibrated z range (microns)
+constraints = GaussMLE.ParameterConstraints{5}(lower, upper, bounds.max_step)
+fitter = GaussMLEConfig(; psf_model = psf, constraints)
+```
 
 **Use this model when:**
 - You have a cylindrical lens or other astigmatism

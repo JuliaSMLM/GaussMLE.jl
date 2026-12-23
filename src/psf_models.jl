@@ -146,7 +146,8 @@ fitter = GaussMLEConfig(psf_model = psf)
 
 # Note
 A calibration whose polynomial under a square root goes negative at some z (a negative Bx or
-By, away from the calibrated range) has no width there; the fit rejects such z.
+By, away from the calibrated range) has no width there; the fit rejects such z. Near it a second
+z can fit the same image: set the z bounds to the calibrated range (see the Models guide).
 
 Spatial calibration parameters are specified in microns for camera-independence.
 Internally, x, y and lateral widths use pixels; z, γ and d remain in microns.

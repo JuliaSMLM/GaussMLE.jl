@@ -126,12 +126,14 @@ uncertainties and p-values of every model change.
 - `AstigmaticXYZNB` with a calibration whose width polynomial is negative at some z inside
   the z bounds (a negative `Bx` or `By`): a trial there threw, on CUDA GPUs and on the CPU
   under KernelAbstractions 0.9, and the fit of the whole batch was lost. Such a trial is now
-  rejected.
+  rejected, and a start there is moved toward z = 0. The Models guide shows how to set the z
+  bounds to the calibrated range, which such a calibration needs.
 - A ROI with a NaN or infinite pixel, also from the camera's offset or gain, reports a
-  p-value of 0; it was 1, a perfect fit.
+  p-value of 0 and infinite uncertainties, and does not count as converged; the p-value was 1,
+  a perfect fit.
 - `fit` on a `ROIBatch` without ROIs returns a result without emitters; it threw.
-- Positions of the Gaussian models and `SplinePSFModel` on a Float32 camera whose pixel edges
-  start far from zero (a crop) use the mean pixel size, as `JointSplinePSFModel` does; the
+- On a Float32 camera whose pixel edges start far from zero (a crop), the Gaussian models,
+  `SplinePSFModel` and the simulator use the mean pixel size, as `JointSplinePSFModel` does; the
   first pixel's rounded width put them off by up to 6 nm over 1,000 pixels of 0.1 µm at an
   origin of 150 µm.
 - `generate_roi_batch`: the `:clustered` mode with a number of ROIs that its clusters do not
@@ -139,7 +141,8 @@ uncertainties and p-values of every model change.
   unset; `:clustered` threw on a sensor less than about three ROIs wide. Default emitters are
   centered in the ROI at every `roi_size`; they were at pixel 6, outside a 5-pixel ROI.
   `true_params` may have any real element type; Float64 threw for `GaussianXYNB` and
-  `AstigmaticXYZNB`.
+  `AstigmaticXYZNB`. A ROI larger than the sensor is refused in every mode; `:grid` gave
+  unset corners.
 
 ### Removed
 

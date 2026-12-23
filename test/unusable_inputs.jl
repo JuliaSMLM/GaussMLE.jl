@@ -104,6 +104,16 @@ using GaussMLE: StaticArrays.SVector
         @test all(e -> has_width(e.z), smld.emitters)
         @test count(e -> isfinite(e.σ_z), smld.emitters) > 0.95n
         @test info.n_converged > 0.95n
+        # weak astigmatism at 100 photons: the start is often far beyond the calibrated range
+        weak = AstigmaticXYZNB{Float32}(0.13, 0.13, 0, 0, -0.3, -0.3, 0.05, 0.4)
+        n = 2000
+        θ = repeat(Float32[6, 6, 0, 100, 10], 1, n)
+        θ[3, :] .= range(-0.3f0, 0.3f0, n)
+        batch = generate_roi_batch(
+            ideal, weak; true_params = θ, seed = 2, corners = ones(Int32, 2, n)
+        )
+        _, info = fit(batch; psf_model = weak, backend = :cpu)
+        @test info.n_converged > 0.98n
         # a start with widths is not moved
         pixel_model = GaussMLE.to_pixel_units(model, 0.1f0)
         bounds = GaussMLE.default_constraints(model, 21)
