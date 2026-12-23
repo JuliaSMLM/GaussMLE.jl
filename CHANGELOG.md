@@ -133,8 +133,8 @@ uncertainties and p-values of every model change.
   a perfect fit.
 - `fit` on a `ROIBatch` without ROIs returns a result without emitters; it threw.
 - On a Float32 camera whose pixel edges start far from zero (a crop), the Gaussian models,
-  `SplinePSFModel` and the simulator use the mean pixel size, as `JointSplinePSFModel` does; the
-  first pixel's rounded width put them off by up to 6 nm over 1,000 pixels of 0.1 µm at an
+  `SplinePSFModel` and the simulator use the pixel size that fits the whole sensor
+  (`SMLMCore.get_pixel_sizes`), as `JointSplinePSFModel` does; the first pixel's rounded width put them off by up to 6 nm over 1,000 pixels of 0.1 µm at an
   origin of 150 µm.
 - `generate_roi_batch`: the `:clustered` mode with a number of ROIs that its clusters do not
   divide, and the `:grid` mode with more ROIs than the sensor has places, left corners

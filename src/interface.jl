@@ -998,7 +998,7 @@ end
 
 # Models can specialize camera conversion without changing the ROIBatch fit methods.
 function _model_for_camera(model::PSFModel, camera)
-    return to_pixel_units(model, _pixel_size(camera)[1])
+    return to_pixel_units(model, get_pixel_sizes(camera)[1])
 end
 
 # Fit method for ROIBatch - returns (BasicSMLD, GaussMLEFitInfo) with real camera

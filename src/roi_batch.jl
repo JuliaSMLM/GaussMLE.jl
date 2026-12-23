@@ -115,30 +115,6 @@ function Base.getindex(r::LocalizationResult, i::Int)
     )
 end
 
-# A camera's mean pixel size per axis (x, y), in the float type of its edges. The endpoints
-# are subtracted in Float64: small integer edges would overflow.
-function _mean_pixel_size(camera)
-    return map((camera.pixel_edges_x, camera.pixel_edges_y)) do edges
-        T = float(eltype(edges))
-        T((Float64(last(edges)) - Float64(first(edges))) / (length(edges) - 1))
-    end
-end
-
-# The pixel size per axis (x, y) that a single-image fit, its output positions and the
-# simulator use: the first pixel's width, or the mean over the sensor where the two differ by
-# more than rounding. The first pixel's width carries the rounding of Float32 edges far from
-# zero (a crop's), which adds up across the sensor: 6 nm over 1000 pixels of 0.1 µm for edges
-# starting at 150 µm. Where they agree it is the size the camera was built with, which a
-# SplinePSFModel built at that size recognizes and so does not rebuild its table.
-function _pixel_size(camera)
-    return map(
-        (camera.pixel_edges_x, camera.pixel_edges_y), _mean_pixel_size(camera)
-    ) do edges, average
-        width = oftype(average, edges[2] - edges[1])
-        abs(width - average) <= 2 * eps(average) ? width : average
-    end
-end
-
 # ===================================================================
 # Emitter Conversion Functions - Dispatch on PSF Model Type
 # ===================================================================
@@ -159,7 +135,7 @@ function to_emitter(
         track_id::Int = 0,
         id::Int = idx
     ) where {T}
-    pixel_size_x, pixel_size_y = _pixel_size(camera)
+    pixel_size_x, pixel_size_y = get_pixel_sizes(camera)
 
     # Convert to microns (using camera origin for proper coordinate mapping)
     # Position x=1.0 means center of pixel 1, which is at pixel_edges[1] + pixel_size/2
@@ -204,7 +180,7 @@ function to_emitter(
         track_id::Int = 0,
         id::Int = idx
     ) where {T}
-    pixel_size_x, pixel_size_y = _pixel_size(camera)
+    pixel_size_x, pixel_size_y = get_pixel_sizes(camera)
 
     # Convert to microns (using camera origin for proper coordinate mapping)
     # Position x=1.0 means center of pixel 1, which is at pixel_edges[1] + pixel_size/2
@@ -252,7 +228,7 @@ function to_emitter(
         track_id::Int = 0,
         id::Int = idx
     ) where {T}
-    pixel_size_x, pixel_size_y = _pixel_size(camera)
+    pixel_size_x, pixel_size_y = get_pixel_sizes(camera)
 
     # Convert to microns (using camera origin for proper coordinate mapping)
     # Position x=1.0 means center of pixel 1, which is at pixel_edges[1] + pixel_size/2
@@ -313,10 +289,9 @@ function _to_emitter_xyznb(
         camera::SMLMData.AbstractCamera;
         dataset::Int,
         track_id::Int,
-        id::Int,
-        pixel_size = _pixel_size(camera)
+        id::Int
     ) where {T}
-    pixel_size_x, pixel_size_y = pixel_size
+    pixel_size_x, pixel_size_y = get_pixel_sizes(camera)
 
     # Convert x,y to microns (using camera origin for proper coordinate mapping)
     # Position x=1.0 means center of pixel 1, which is at pixel_edges[1] + pixel_size/2

@@ -407,7 +407,7 @@ function _validate_psf_box(model::SplinePSFModel{T}, box_size::Integer) where {T
 end
 
 function _model_for_camera(model::SplinePSFModel, camera)
-    return to_pixel_units(model, _pixel_size(camera)...)
+    return to_pixel_units(model, get_pixel_sizes(camera)...)
 end
 
 # Float32 z bounds inside [spline.z_min, spline.z_max] (a spline is zero outside its range).

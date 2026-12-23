@@ -166,7 +166,7 @@ end
 # The model for the two cameras the views were recorded on: each view's table at its
 # camera's pixel size, and the registration in camera pixels. One pixel size per camera
 # axis serves the tables, the registration and the output positions
-# (`_uniform_pixel_grid`, `_mean_pixel_size`): a table at one size and a registration at
+# (`_uniform_pixel_grid`, `get_pixel_sizes`): a table at one size and a registration at
 # another would place the emitter differently in the two. Camera microns of pixel
 # centre c (1-based) are e + (c - 1/2) p, e the camera's first pixel edge and p its pixel
 # size, per axis; with X2 = A X1 + t in microns, c2 = P2^-1 A P1 c1 + P2^-1 (A e1 + t - e2)

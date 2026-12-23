@@ -60,7 +60,7 @@ function generate_roi_batch(
     !isnothing(seed) && Random.seed!(seed)
 
     # Convert PSF from microns to pixels for simulation
-    psf_pixels = to_pixel_units(psf_model, _pixel_size(camera)[1])
+    psf_pixels = to_pixel_units(psf_model, get_pixel_sizes(camera)[1])
 
     # Generate or validate parameters
     if isnothing(true_params)
