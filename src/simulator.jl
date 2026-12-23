@@ -3,7 +3,8 @@ Camera-aware simulator with PSF-specific defaults
 Generates ROIBatch with appropriate noise models based on camera type
 """
 
-# PSF-specific default parameters
+# PSF-specific default parameters, for an 11-pixel ROI (`_generate_default_params` moves x and
+# y to the center of the ROI)
 get_default_params(::GaussianXYNB) = Float32[6.0, 6.0, 1000.0, 10.0]
 get_default_params(::GaussianXYNBS) = Float32[6.0, 6.0, 1000.0, 10.0, 1.3]
 get_default_params(::GaussianXYNBSXSY) = Float32[6.0, 6.0, 1000.0, 10.0, 1.3, 1.3]
@@ -25,15 +26,17 @@ Supports `GaussianXYNB`, `GaussianXYNBS`, `GaussianXYNBSXSY`, and `AstigmaticXYZ
 - `n_rois::Int = 100`: Number of ROIs to generate
 - `roi_size::Int = 11`: Size of each ROI (square)
 - `true_params::Union{Nothing, Matrix} = nothing`: An `n_params × n_rois` matrix in model
-  parameter order, or use PSF defaults. x/y are ROI-local pixels (centers at integers),
-  fitted widths are pixels, and astigmatic z is microns. Signal and background use photons
-  before sCMOS quantum efficiency is applied; background is per pixel
+  parameter order (any real element type), or use PSF defaults, centered in the ROI. x/y are
+  ROI-local pixels (centers at integers), fitted widths are pixels, and astigmatic z is
+  microns. Signal and background use photons before sCMOS quantum efficiency is applied;
+  background is per pixel
 - `corners::Union{Nothing, Matrix{Int32}} = nothing`: ROI corners or auto-generate
 - `frame_indices::Union{Nothing, Vector{Int32}} = nothing`: Frame indices or all frame 1
 - `xy_variation::Float32 = 1.0`: Position variation (±pixels) when using defaults
 - `corner_mode::Symbol = :random`: Corner generation mode (:random, :grid, :clustered)
 - `min_spacing::Int = 20`: Requested pixel spacing for grid and best-effort random
-  placement; random fallback may violate it. In clustered mode it controls offsets
+  placement; random fallback may violate it. A grid with fewer places on the sensor than
+  `n_rois` is used again from its first place. In clustered mode it controls offsets
   around cluster centers.
 - `seed::Union{Nothing, Int} = nothing`: Random seed for reproducibility
 
@@ -62,12 +65,16 @@ function generate_roi_batch(
 
     # Generate or validate parameters
     if isnothing(true_params)
-        true_params = _generate_default_params(psf_pixels, n_rois, xy_variation)
+        true_params = _generate_default_params(
+            psf_pixels, n_rois, xy_variation, roi_size
+        )
     else
         actual_n_rois = size(true_params, 2)
         if actual_n_rois != n_rois
             n_rois = actual_n_rois  # Use actual count from params
         end
+        # The PSF functions take parameters of the model's own number type
+        true_params = _model_eltype(psf_pixels).(true_params)
     end
 
     # Generate or validate corners
@@ -119,11 +126,17 @@ function generate_roi_batch(
     return ROIBatch(data, corners[1, :], corners[2, :], frame_indices, camera)
 end
 
+_model_eltype(::PSFModel{N, T}) where {N, T} = T
+
 """
-Generate default parameters with PSF-specific values and position variation
+Generate default parameters with PSF-specific values and position variation about the center
+of the ROI
 """
-function _generate_default_params(psf_model::PSFModel, n_rois::Int, xy_variation::Float32)
+function _generate_default_params(
+        psf_model::PSFModel, n_rois::Int, xy_variation::Float32, roi_size::Int
+    )
     base_params = get_default_params(psf_model)
+    base_params[1:2] .= (roi_size + 1) / 2
     n_params = length(base_params)
 
     # Replicate for all ROIs
@@ -139,6 +152,13 @@ function _generate_default_params(psf_model::PSFModel, n_rois::Int, xy_variation
     end
 
     return params
+end
+
+# Corners a cluster may be centered on, one ROI away from the sensor's edges, or anywhere a
+# ROI fits on a sensor too small for that
+function _cluster_centers(max_corner::Int, roi_size::Int)
+    inner = roi_size:(max_corner - roi_size)
+    return isempty(inner) ? (1:max_corner) : inner
 end
 
 """
@@ -207,6 +227,11 @@ function _generate_corners(
                 end
             end
         end
+        # The sensor can hold fewer places than ROIs: use them again in order
+        n_places = idx - 1
+        for k in idx:n_rois
+            corners[:, k] = corners[:, k - n_places]
+        end
 
     elseif mode == :clustered
         # Clusters of ROIs (simulating multi-emitter regions)
@@ -216,11 +241,12 @@ function _generate_corners(
         idx = 1
         for c in 1:n_clusters
             # Random cluster center
-            cx = rand(roi_size:(max_x - roi_size))
-            cy = rand(roi_size:(max_y - roi_size))
+            cx = rand(_cluster_centers(max_x, roi_size))
+            cy = rand(_cluster_centers(max_y, roi_size))
 
-            # Place ROIs around cluster center
-            for _ in 1:min(rois_per_cluster, n_rois - idx + 1)
+            # Place ROIs around cluster center; the last cluster takes the remainder
+            n_here = c == n_clusters ? n_rois - idx + 1 : rois_per_cluster
+            for _ in 1:n_here
                 offset_x = rand(-min_spacing:min_spacing)
                 offset_y = rand(-min_spacing:min_spacing)
 

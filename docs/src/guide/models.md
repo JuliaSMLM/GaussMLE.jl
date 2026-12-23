@@ -1,6 +1,6 @@
 # Models
 
-GaussMLE.jl provides five PSF model types, including `SplinePSFModel` for calibrated
+GaussMLE.jl provides six PSF model types, including `SplinePSFModel` for calibrated
 tabulated or learned 3D PSFs. All models run on CPU and GPU. Each differs in which
 parameters are fitted versus fixed.
 
@@ -132,6 +132,10 @@ The PSF width varies with z according to:
 ```math
 \sigma_y(z) = \sigma_{y0} \sqrt{1 + \left(\frac{z+\gamma}{d}\right)^2 + A_y\left(\frac{z+\gamma}{d}\right)^3 + B_y\left(\frac{z+\gamma}{d}\right)^4}
 ```
+
+The fit searches z within ±1 µm by default. A negative `Bx` or `By` can take the polynomial
+under a square root below zero inside that range, away from the calibrated z; the model has no
+width there and the fit rejects such z.
 
 **Use this model when:**
 - You have a cylindrical lens or other astigmatism

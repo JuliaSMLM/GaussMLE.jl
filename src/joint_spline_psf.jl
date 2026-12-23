@@ -230,15 +230,6 @@ function _uniform_pixel_grid(camera, view::Int)
     return SVector(ex, ey), SVector(px, py)
 end
 
-# A camera's mean pixel size per axis (x, y) in its edges' own type: the pixel size of
-# `_uniform_pixel_grid`, for the conversion of fitted positions to microns.
-function _mean_pixel_size(camera)
-    ex, ey = camera.pixel_edges_x, camera.pixel_edges_y
-    return (
-        (last(ex) - first(ex)) / (length(ex) - 1), (last(ey) - first(ey)) / (length(ey) - 1),
-    )
-end
-
 # Pairs away from the sensor edges needed before the median offset of a batch is judged
 # (`_validate_pair_geometry`).
 const JOINT_MEDIAN_MIN_PAIRS = 5

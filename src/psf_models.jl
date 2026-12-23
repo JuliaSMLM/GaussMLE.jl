@@ -145,6 +145,9 @@ fitter = GaussMLEConfig(psf_model = psf)
 ```
 
 # Note
+A calibration whose polynomial under a square root goes negative at some z (a negative Bx or
+By, away from the calibrated range) has no width there; the fit rejects such z.
+
 Spatial calibration parameters are specified in microns for camera-independence.
 Internally, x, y and lateral widths use pixels; z, γ and d remain in microns.
 Ax, Ay, Bx and By are dimensionless.
@@ -217,8 +220,8 @@ end
     # Width calculation based on z position using GaussLib
     αx = GaussLib.compute_alpha((z - psf.γ), psf.Ax, psf.Bx, psf.d)
     αy = GaussLib.compute_alpha((z + psf.γ), psf.Ay, psf.By, psf.d)
-    σx = psf.σx₀ * sqrt(αx)
-    σy = psf.σy₀ * sqrt(αy)
+    σx = psf.σx₀ * _width_factor(αx)
+    σy = psf.σy₀ * _width_factor(αy)
 
     psf_x = integral_gaussian_1d(j, x, σx)
     psf_y = integral_gaussian_1d(i, y, σy)

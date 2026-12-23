@@ -115,6 +115,17 @@ function Base.getindex(r::LocalizationResult, i::Int)
     )
 end
 
+# A camera's mean pixel size per axis (x, y) in its edges' own type, for the conversion of
+# fitted positions to microns. The first pixel's width alone carries the rounding of Float32
+# edges far from zero (a crop's), which adds up across the sensor: 6 nm over 1000 pixels of
+# 0.1 µm for edges starting at 150 µm.
+function _mean_pixel_size(camera)
+    ex, ey = camera.pixel_edges_x, camera.pixel_edges_y
+    return (
+        (last(ex) - first(ex)) / (length(ex) - 1), (last(ey) - first(ey)) / (length(ey) - 1),
+    )
+end
+
 # ===================================================================
 # Emitter Conversion Functions - Dispatch on PSF Model Type
 # ===================================================================
@@ -135,8 +146,7 @@ function to_emitter(
         track_id::Int = 0,
         id::Int = idx
     ) where {T}
-    pixel_size_x = camera.pixel_edges_x[2] - camera.pixel_edges_x[1]
-    pixel_size_y = camera.pixel_edges_y[2] - camera.pixel_edges_y[1]
+    pixel_size_x, pixel_size_y = _mean_pixel_size(camera)
 
     # Convert to microns (using camera origin for proper coordinate mapping)
     # Position x=1.0 means center of pixel 1, which is at pixel_edges[1] + pixel_size/2
@@ -181,8 +191,7 @@ function to_emitter(
         track_id::Int = 0,
         id::Int = idx
     ) where {T}
-    pixel_size_x = camera.pixel_edges_x[2] - camera.pixel_edges_x[1]
-    pixel_size_y = camera.pixel_edges_y[2] - camera.pixel_edges_y[1]
+    pixel_size_x, pixel_size_y = _mean_pixel_size(camera)
 
     # Convert to microns (using camera origin for proper coordinate mapping)
     # Position x=1.0 means center of pixel 1, which is at pixel_edges[1] + pixel_size/2
@@ -230,8 +239,7 @@ function to_emitter(
         track_id::Int = 0,
         id::Int = idx
     ) where {T}
-    pixel_size_x = camera.pixel_edges_x[2] - camera.pixel_edges_x[1]
-    pixel_size_y = camera.pixel_edges_y[2] - camera.pixel_edges_y[1]
+    pixel_size_x, pixel_size_y = _mean_pixel_size(camera)
 
     # Convert to microns (using camera origin for proper coordinate mapping)
     # Position x=1.0 means center of pixel 1, which is at pixel_edges[1] + pixel_size/2
@@ -293,10 +301,7 @@ function _to_emitter_xyznb(
         dataset::Int,
         track_id::Int,
         id::Int,
-        pixel_size = (
-            camera.pixel_edges_x[2] - camera.pixel_edges_x[1],
-            camera.pixel_edges_y[2] - camera.pixel_edges_y[1],
-        )
+        pixel_size = _mean_pixel_size(camera)
     ) where {T}
     pixel_size_x, pixel_size_y = pixel_size
 
@@ -365,8 +370,8 @@ function to_smld(
             for i in 1:result.n_fits
     ]
 
-    # Determine frame range
-    n_frames = maximum(result.frame_indices)
+    # Determine frame range (0 for an empty batch)
+    n_frames = maximum(result.frame_indices; init = Int32(0))
 
     # Add fitting metadata
     metadata["psf_model"] = string(typeof(result.psf_model))

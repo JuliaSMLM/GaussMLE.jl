@@ -267,10 +267,13 @@ end
 
 # Goodness-of-fit p-values from the Pearson statistic `chi2` = sum (d - mu)^2 / variance
 # over a fit's pixels, against chi-squared with `df` degrees of freedom. `ccdf` keeps the
-# upper tail exact where `1 - cdf` rounds to zero in Float32.
+# upper tail exact where `1 - cdf` rounds to zero in Float32. A NaN statistic (a ROI with a
+# NaN or infinite pixel) gets 0: nothing was fitted, so no p-value cut may keep it. No fits,
+# no p-values, whatever `df` is (an empty batch can have boxes of 0 pixels).
 function _gof_pvalues(chi2::AbstractVector{Float32}, df::Integer)
+    isempty(chi2) && return Float32[]
     dist = Chisq(df)
-    return Float32[Float32(ccdf(dist, Float64(c))) for c in chi2]
+    return Float32[isnan(c) ? 0.0f0 : Float32(ccdf(dist, Float64(c))) for c in chi2]
 end
 
 """
@@ -463,6 +466,9 @@ function _run_mle_kernel!(
     end
     constraints = _resolve_constraints(fitter.constraints, fitter.psf_model, box_size)
     _validate_constraints(constraints, fitter.psf_model)
+
+    # Nothing to launch for an empty batch (a block of frames without detections)
+    n_fits == 0 && return (:cpu, -1, 0, 0)
 
     # Track for GaussMLEFitInfo
     actual_backend = :cpu
@@ -1147,7 +1153,9 @@ ROI, before any kernel launch.
 
 A fit with a singular Fisher matrix, or whose x, y (or z) ended exactly on a bound of its
 constraints, reports `Inf` for every uncertainty and zero covariances; its parameters and
-p-value are as fitted.
+p-value are as fitted. A ROI with a NaN or infinite pixel (also from the camera's offset or
+gain) reports `Inf` uncertainties and a p-value of 0; the other ROIs are not affected. A
+batch without ROIs returns a `BasicSMLD` without emitters.
 
 # Examples
 Fit 10 simulated ROIs on the CPU:

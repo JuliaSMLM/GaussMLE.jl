@@ -41,7 +41,7 @@ vendor is found; a timeout in `:auto` warns before falling back to CPU. Only res
 errors (out of memory, context creation) are retried; any other GPU error rethrows under
 `:gpu` and falls back to the CPU under `:auto`.
 
-All five PSF models, including `SplinePSFModel`, follow these backend rules.
+All six PSF models, including `SplinePSFModel` and `JointSplinePSFModel`, follow these backend rules.
 
 ### Spline Table Transfer
 

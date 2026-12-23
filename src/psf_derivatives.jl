@@ -88,6 +88,12 @@ end
     return model, dudt
 end
 
+# Square root of an astigmatic width polynomial alpha(z). Its cubic and quartic terms can take
+# it below zero away from the calibrated range (a negative B does), where the model has no
+# width: NaN there, so that the objective is not finite and the fit rejects the trial. The
+# plain `sqrt` throws, which on a GPU ends the fit of every ROI.
+@inline _width_factor(α::T) where {T} = α > zero(T) ? sqrt(α) : T(NaN)
+
 # Astigmatic model derivatives
 @inline function compute_pixel_derivatives(i, j, θ::Params{5}, psf::AstigmaticXYZNB)
     x, y, z, N, bg = θ
@@ -105,8 +111,9 @@ end
     αy = one(Float32) + z_d_y^2 + psf.Ay * z_d_y^3 + psf.By * z_d_y^4
 
     # Widths at this z position
-    σx = psf.σx₀ * sqrt(αx)
-    σy = psf.σy₀ * sqrt(αy)
+    root_αx, root_αy = _width_factor(αx), _width_factor(αy)
+    σx = psf.σx₀ * root_αx
+    σy = psf.σy₀ * root_αy
 
     # Compute PSF values
     psf_x = integral_gaussian_1d(j, x, σx)
@@ -125,8 +132,8 @@ end
     dαx_dz = (2 * z_d_x + 3 * psf.Ax * z_d_x^2 + 4 * psf.Bx * z_d_x^3) / psf.d
     dαy_dz = (2 * z_d_y + 3 * psf.Ay * z_d_y^2 + 4 * psf.By * z_d_y^3) / psf.d
 
-    dσx_dz = (psf.σx₀ / (2 * sqrt(αx))) * dαx_dz
-    dσy_dz = (psf.σy₀ / (2 * sqrt(αy))) * dαy_dz
+    dσx_dz = (psf.σx₀ / (2 * root_αx)) * dαx_dz
+    dσy_dz = (psf.σy₀ / (2 * root_αy)) * dαy_dz
 
     dudt_z = dudt_sx * dσx_dz + dudt_sy * dσy_dz
 

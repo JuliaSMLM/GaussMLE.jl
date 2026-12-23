@@ -345,8 +345,10 @@ end
     chi2_sum, H = acc
     # variance = model + readout variance (zero for IdealCamera)
     variance = model + v
-    # Pearson statistic (d - mu)^2 / variance, for both cameras
-    if variance > zero(T)
+    # Pearson statistic (d - mu)^2 / variance, for both cameras. A NaN variance (a fit of a
+    # ROI with a NaN pixel ends at NaN parameters) is not skipped: it makes the statistic
+    # NaN, which `_gof_pvalues` reports as 0.
+    if !(variance <= zero(T))
         chi2_sum += (d - model)^2 / variance
     end
     # Fisher Information Matrix (for CRLB) - need full matrix here, over the pixels the
