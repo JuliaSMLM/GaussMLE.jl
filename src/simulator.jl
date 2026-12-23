@@ -3,12 +3,12 @@ Camera-aware simulator with PSF-specific defaults
 Generates ROIBatch with appropriate noise models based on camera type
 """
 
-# PSF-specific default parameters; x and y are for an 11-pixel ROI, and
-# `_generate_default_params` replaces them with the center of the ROI
-get_default_params(::GaussianXYNB) = Float32[6.0, 6.0, 1000.0, 10.0]
-get_default_params(::GaussianXYNBS) = Float32[6.0, 6.0, 1000.0, 10.0, 1.3]
-get_default_params(::GaussianXYNBSXSY) = Float32[6.0, 6.0, 1000.0, 10.0, 1.3, 1.3]
-get_default_params(::AstigmaticXYZNB) = Float32[6.0, 6.0, 0.0, 1000.0, 10.0]
+# PSF-specific default parameters, x and y at `center` (pixels)
+get_default_params(::GaussianXYNB, center) = Float32[center, center, 1000.0, 10.0]
+get_default_params(::GaussianXYNBS, center) = Float32[center, center, 1000.0, 10.0, 1.3]
+get_default_params(::GaussianXYNBSXSY, center) =
+    Float32[center, center, 1000.0, 10.0, 1.3, 1.3]
+get_default_params(::AstigmaticXYZNB, center) = Float32[center, center, 0.0, 1000.0, 10.0]
 
 """
     generate_roi_batch(camera, psf_model; kwargs...) → ROIBatch
@@ -134,8 +134,7 @@ of the ROI
 function _generate_default_params(
         psf_model::PSFModel, n_rois::Int, xy_variation::Float32, roi_size::Int
     )
-    base_params = get_default_params(psf_model)
-    base_params[1:2] .= (roi_size + 1) / 2
+    base_params = get_default_params(psf_model, (roi_size + 1) / 2)
     n_params = length(base_params)
 
     # Replicate for all ROIs

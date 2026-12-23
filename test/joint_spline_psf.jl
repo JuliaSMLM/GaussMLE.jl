@@ -200,6 +200,9 @@ else
                 Float32.(16384 .+ (0:64) .* 0.1), Float32.(joint_edges(1, 128, 0.1))
             )
             @test GaussMLE._uniform_pixel_grid(far32, 1)[2][1] ≈ 0.1 rtol = 1.0e-4
+            # The registration's pixel size is the one the positions are converted with
+            whole32 = IdealCamera(2304, 2304, 0.1f0)
+            @test GaussMLE._uniform_pixel_grid(whole32, 1)[2][1] === Float64(0.1f0)
             # and edges of an exact type are judged as they are
             exact = IdealCamera([i // 10 for i in 0:64], [i // 10 for i in 0:128])
             @test GaussMLE._uniform_pixel_grid(exact, 1)[2][1] ≈ 0.1
