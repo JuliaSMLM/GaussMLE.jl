@@ -15,7 +15,9 @@ using Test, GaussMLE, SMLMData, Statistics
     gpu, gpu_info = fit(batch; psf_model = model, backend = :gpu)
     cpu, cpu_info = fit(batch; psf_model = model, backend = :cpu)
     @test gpu_info.backend == :gpu
-    @test all(e -> isfinite(e.z), gpu.emitters)
+    # every fit ends where both widths exist
+    has_width(z) = all(u -> 1 + u^2 - 0.3 * u^4 > 0, ((z - 0.2) / 0.4, (z + 0.2) / 0.4))
+    @test all(e -> has_width(e.z), gpu.emitters)
     @test gpu_info.n_converged > 0.98n
     same = count(zip(gpu.emitters, cpu.emitters)) do (g, c)
         g.σ_z == c.σ_z == Inf || abs(g.z - c.z) < 0.1 * min(g.σ_z, c.σ_z)

@@ -60,8 +60,7 @@ function generate_roi_batch(
     !isnothing(seed) && Random.seed!(seed)
 
     # Convert PSF from microns to pixels for simulation
-    pixel_size = camera.pixel_edges_x[2] - camera.pixel_edges_x[1]
-    psf_pixels = to_pixel_units(psf_model, pixel_size)
+    psf_pixels = to_pixel_units(psf_model, _pixel_size(camera)[1])
 
     # Generate or validate parameters
     if isnothing(true_params)
@@ -73,9 +72,9 @@ function generate_roi_batch(
         if actual_n_rois != n_rois
             n_rois = actual_n_rois  # Use actual count from params
         end
-        # The PSF functions take parameters of the model's own number type
-        true_params = _model_eltype(psf_pixels).(true_params)
     end
+    # The PSF functions take parameters of the model's own number type
+    true_params = _model_eltype(psf_pixels).(true_params)
 
     # Generate or validate corners
     camera_size = (
@@ -174,6 +173,10 @@ function _generate_corners(
     # Ensure ROIs fit within camera
     max_x = nx - roi_size + 1
     max_y = ny - roi_size + 1
+    (max_x >= 1 && max_y >= 1) || throw(
+        ArgumentError("a ROI of $roi_size pixels does not fit on the $nx×$ny sensor")
+    )
+    n_rois == 0 && return corners
 
     if mode == :random
         # Random placement with minimum spacing
@@ -214,8 +217,8 @@ function _generate_corners(
     elseif mode == :grid
         # Regular grid pattern
         n_grid = ceil(Int, sqrt(n_rois))
-        spacing_x = max(min_spacing, (max_x - 1) ÷ n_grid)
-        spacing_y = max(min_spacing, (max_y - 1) ÷ n_grid)
+        spacing_x = max(1, min_spacing, (max_x - 1) ÷ n_grid)
+        spacing_y = max(1, min_spacing, (max_y - 1) ÷ n_grid)
 
         idx = 1
         for j in 1:spacing_y:max_y

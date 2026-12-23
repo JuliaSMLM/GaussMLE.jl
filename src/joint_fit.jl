@@ -195,9 +195,10 @@ function to_emitter(
         track_id::Int = 0,
         id::Int = idx
     ) where {T}
-    # converted with the mean pixel size, as the registration and the tables used
-    # (`_model_for_cameras`)
-    e = _to_emitter_xyznb(result, idx, camera; dataset, track_id, id)
+    # the pixel size the registration and the tables used (`_model_for_cameras`)
+    e = _to_emitter_xyznb(
+        result, idx, camera; dataset, track_id, id, pixel_size = _mean_pixel_size(camera)
+    )
     return Emitter3DFitJoint{T}(
         e.x, e.y, e.z, e.photons, e.bg, e.σ_x, e.σ_y, e.σ_z, e.σ_xy, e.σ_xz, e.σ_yz,
         e.σ_photons, e.σ_bg, e.pvalue, e.frame, e.dataset, e.track_id, e.id,

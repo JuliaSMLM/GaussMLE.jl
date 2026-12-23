@@ -26,6 +26,17 @@ using Test, GaussMLE, SMLMData, Statistics
             IdealCamera(24, 24, 0.1f0), psf; n_rois = 10, corner_mode = :clustered
         )
         @test all(c -> 1 <= c <= 14, small.x_corners)
+        for mode in (:clustered, :grid, :random)
+            @test isempty(generate_roi_batch(camera, psf; n_rois = 0, corner_mode = mode))
+            @test_throws ArgumentError generate_roi_batch(
+                IdealCamera(9, 12, 0.1f0), psf; n_rois = 3, corner_mode = mode
+            )
+            one_place = generate_roi_batch(
+                IdealCamera(11, 11, 0.1f0), psf; n_rois = 2, corner_mode = mode,
+                min_spacing = 0
+            )
+            @test one_place.x_corners == one_place.y_corners == [1, 1]
+        end
     end
 
     @testset "default emitters are centered in the ROI, whatever its size" begin
@@ -50,6 +61,10 @@ using Test, GaussMLE, SMLMData, Statistics
                 generate_roi_batch(camera, model; true_params = repeat(T.(θ), 1, 4), seed = 2)
             end
             @test batches[1].data == batches[2].data
+        end
+        # Float64 models, with default and with given parameters
+        for model in (GaussianXYNB(0.13), AstigmaticXYZNB{Float64}(0.13, 0.13, 0, 0, 0, 0, 0.2, 0.4))
+            @test all(isfinite, generate_roi_batch(camera, model; n_rois = 2).data)
         end
         @test size(generate_roi_batch(camera, psf; true_params = [6; 6; 1000; 10;;]).data) ==
             (11, 11, 1)

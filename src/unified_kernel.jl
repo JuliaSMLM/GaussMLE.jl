@@ -282,23 +282,40 @@ const _LM_GAIN_TOL = 1.0e-4
     return θ, stopped
 end
 
+# The start θ0 with its z halved toward 0 until both width polynomials are positive there
+# (`_width_factor`): from a z without a width no step leads anywhere, since the model has no
+# derivatives. A start with widths is returned as it is.
+@inline function _start_with_width(psf::AstigmaticXYZNB{T}, θ0, constraints) where {T}
+    lower, upper = constraints.lower[3], constraints.upper[3]
+    z = clamp(θ0[3], lower, upper)
+    for _ in 1:10
+        αx = compute_alpha(z - psf.γ, psf.Ax, psf.Bx, psf.d)
+        αy = compute_alpha(z + psf.γ, psf.Ay, psf.By, psf.d)
+        αx > zero(T) && αy > zero(T) && break
+        z = clamp(z / 2, lower, upper)
+    end
+    return Base.setindex(θ0, z, 3)
+end
+
 # AstigmaticXYZNB: a fit climbs to the maximum of the basin it starts in, and the
 # likelihood of an astigmatic PSF has a second maximum near the mirrored z, where the two
 # widths swap. With weak astigmatism (a focal offset small against the depth scale) a few
 # percent of in-range fits ended there, z of the wrong sign, flagged converged. So the fit
 # runs a second time from the first fit's end point with z negated and keeps the higher
-# objective (the first on a tie). It costs a second fit per ROI.
+# objective (the first on a tie). It costs a second fit per ROI. Each start is moved to a z
+# where the calibration has a width (`_start_with_width`).
 @inline function _optimize(
         roi, box_size::Int, psf_model::AstigmaticXYZNB{T}, camera_model, variance_map,
         corner_x, corner_y, constraints, iterations::Int, θ0
     ) where {T}
     θ1, obj1, _, stopped1 = _lm_fit(
         roi, box_size, psf_model, camera_model, variance_map, corner_x, corner_y,
-        constraints, iterations, θ0
+        constraints, iterations, _start_with_width(psf_model, θ0, constraints)
     )
     θ2, obj2, _, stopped2 = _lm_fit(
         roi, box_size, psf_model, camera_model, variance_map, corner_x, corner_y,
-        constraints, iterations, Base.setindex(θ1, -θ1[3], 3)
+        constraints, iterations,
+        _start_with_width(psf_model, Base.setindex(θ1, -θ1[3], 3), constraints)
     )
     return obj2 > obj1 ? (θ2, stopped2) : (θ1, stopped1)
 end

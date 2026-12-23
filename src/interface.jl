@@ -268,7 +268,8 @@ end
 # Goodness-of-fit p-values from the Pearson statistic `chi2` = sum (d - mu)^2 / variance
 # over a fit's pixels, against chi-squared with `df` degrees of freedom. `ccdf` keeps the
 # upper tail exact where `1 - cdf` rounds to zero in Float32. A NaN statistic (a ROI with a
-# NaN or infinite pixel) gets 0: nothing was fitted, so no p-value cut may keep it. No fits,
+# NaN or infinite pixel, or a fit that ended where the model has no value) gets 0: nothing was
+# fitted, so no p-value cut may keep it. No fits,
 # no p-values, whatever `df` is (an empty batch can have boxes of 0 pixels).
 function _gof_pvalues(chi2::AbstractVector{Float32}, df::Integer)
     isempty(chi2) && return Float32[]
@@ -346,6 +347,25 @@ function _mark_pinned_fits!(
             uncertainties[:, i] .= Inf32
             covariances[:, i] .= 0.0f0
         end
+    end
+    return nothing
+end
+
+# A ROI with a NaN or infinite pixel holds nothing a fit can describe, whatever point its fit
+# ended at (an infinite pixel can leave a finite one): its uncertainties become `Inf`, its
+# covariances zero and its statistic NaN (a p-value of 0, `_gof_pvalues`), and it does not
+# count as converged. The sum is a fast test for the usual case, every pixel finite.
+function _mark_nonfinite_rois!(
+        uncertainties::Matrix{Float32}, covariances::Matrix{Float32},
+        chi2::Vector{Float32}, converged::AbstractVector{UInt8}, data::Array{Float32}
+    )
+    iszero(sum(x -> x - x, data; init = 0.0f0)) && return nothing
+    for (i, roi) in enumerate(eachslice(data; dims = ndims(data)))
+        all(isfinite, roi) && continue
+        uncertainties[:, i] .= Inf32
+        covariances[:, i] .= 0.0f0
+        chi2[i] = NaN32
+        converged[i] = 0x00
     end
     return nothing
 end
@@ -447,6 +467,9 @@ function _run_mle_kernel!(
                 "image(s) per emitter, the data hold $views"
         )
     )
+    # Nothing to launch for an empty batch (a block of frames without detections)
+    n_fits == 0 && return (:cpu, -1, 0, 0)
+
     # Every fit method reaches the kernel here, so a ROI the PSF table cannot cover is
     # refused before the CPU path and before any GPU poll.
     _validate_psf_box(psf_pixels, box_size)
@@ -466,9 +489,6 @@ function _run_mle_kernel!(
     end
     constraints = _resolve_constraints(fitter.constraints, fitter.psf_model, box_size)
     _validate_constraints(constraints, fitter.psf_model)
-
-    # Nothing to launch for an empty batch (a block of frames without detections)
-    n_fits == 0 && return (:cpu, -1, 0, 0)
 
     # Track for GaussMLEFitInfo
     actual_backend = :cpu
@@ -801,6 +821,7 @@ function _run_mle_kernel!(
     end
 
     _mark_pinned_fits!(uncertainties, covariances, results, constraints, fitter.psf_model)
+    _mark_nonfinite_rois!(uncertainties, covariances, chi2, converged, data)
     return (actual_backend, device_id, actual_batch_size, actual_n_batches)
 end
 
@@ -981,8 +1002,7 @@ end
 
 # Models can specialize camera conversion without changing the ROIBatch fit methods.
 function _model_for_camera(model::PSFModel, camera)
-    pixel_size = camera.pixel_edges_x[2] - camera.pixel_edges_x[1]
-    return to_pixel_units(model, pixel_size)
+    return to_pixel_units(model, _pixel_size(camera)[1])
 end
 
 # Fit method for ROIBatch - returns (BasicSMLD, GaussMLEFitInfo) with real camera
