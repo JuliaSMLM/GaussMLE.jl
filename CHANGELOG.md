@@ -161,6 +161,8 @@ uncertainties and p-values of every model change.
   x 0.1258 µm the z of `AstigmaticXYZNB` was up to 29 nm off, and the width of `GaussianXYNBS`
   was wrong. A custom model that converts its widths for square pixels only is refused on
   such a camera with an `ArgumentError`.
+- The lowest StatsAPI version allowed is 1.1, the first that defines `fit`. With 1.0, which was
+  allowed before, `GaussMLE.fit` was a function of its own, not a method of `StatsAPI.fit`.
 - Documentation: the bead calibration of `AstigmaticXYZNB` was three lines without code, and
   followed as written it put dye spots up to 62 nm too close to focus in simulations, because
   the Gaussian widths of a real spot depend on its background per photon. The 3D page now
