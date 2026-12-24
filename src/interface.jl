@@ -322,19 +322,20 @@ function _cleanup_after_failure(vendor, dev_idx, context_active::Bool)
 end
 
 # A fit whose x or y (and z, for a model with an axial position) ended exactly on a bound
-# of `constraints` did not localize an emitter inside the allowed region: its Fisher matrix
-# says nothing about where the emitter is. Its uncertainties become `Inf` and its
-# covariances zero, the convention of a failed inversion; fitted parameters and chi2
-# stay. The clamp returns the bound itself, so equality is exact. A parameter
-# the caller holds fixed (equal bounds) is skipped.
+# of `constraints` did not localize an emitter inside the allowed region, and one whose
+# fitted width did has the shape of the bound, not of the spot: its Fisher matrix describes
+# neither. Its uncertainties become `Inf` and its covariances zero, the convention of a
+# failed inversion; fitted parameters and chi2 stay. The clamp returns the bound itself, so
+# equality is exact. A parameter the caller holds fixed (equal bounds) is skipped.
 function _mark_pinned_fits!(
         uncertainties::Matrix{Float32}, covariances::Matrix{Float32},
         results::Matrix{Float32}, constraints::ParameterConstraints, psf_model::PSFModel
     )
-    n_pinned = _has_axial_position(typeof(psf_model)) ? 3 : 2
+    position = _has_axial_position(typeof(psf_model)) ? (1, 2, 3) : (1, 2)
+    checked = (position..., _width_indices(psf_model)...)
     for i in axes(results, 2)
         pinned = false
-        for k in 1:n_pinned
+        for k in checked
             # A parameter the caller holds fixed (lower == upper) is not a bound hit.
             constraints.lower[k] == constraints.upper[k] && continue
             pinned |=
@@ -853,9 +854,9 @@ Use `ROIBatch` for real camera calibration and coordinates.
 # Returns
 - `Tuple{BasicSMLD, GaussMLEFitInfo}`: Fitted localizations and fit metadata
 
-A fit with a singular Fisher matrix, or whose x, y (or z) ended exactly on a bound of its
-constraints, reports `Inf` for every uncertainty and zero covariances; its parameters and
-p-value are as fitted.
+A fit with a singular Fisher matrix, or whose x, y, z or fitted width ended exactly on a
+bound of its constraints, reports `Inf` for every uncertainty and zero covariances; its
+parameters and p-value are as fitted.
 
 # Examples
 ```julia
@@ -1167,9 +1168,9 @@ ROI, before any kernel launch.
 # Returns
 - `Tuple{BasicSMLD, GaussMLEFitInfo}`: Fitted localizations and fit metadata
 
-A fit with a singular Fisher matrix, or whose x, y (or z) ended exactly on a bound of its
-constraints, reports `Inf` for every uncertainty and zero covariances; its parameters and
-p-value are as fitted. A ROI with a NaN or infinite pixel (also from the camera's offset or
+A fit with a singular Fisher matrix, or whose x, y, z or fitted width ended exactly on a
+bound of its constraints, reports `Inf` for every uncertainty and zero covariances; its
+parameters and p-value are as fitted. A ROI with a NaN or infinite pixel (also from the camera's offset or
 gain) reports `Inf` uncertainties and a p-value of 0; the other ROIs are not affected. A
 batch without ROIs returns a `BasicSMLD` without emitters.
 

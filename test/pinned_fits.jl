@@ -1,6 +1,6 @@
-# Fits that did not localize an emitter report infinite uncertainties: a fit pinned on a
-# position bound (applied on the host after the kernel) and a Fisher matrix singular to
-# working precision (decided in the kernel by `_invert_fisher`). The ROIs below are
+# Fits that did not localize an emitter, or measure its width, report infinite uncertainties:
+# a fit pinned on a position or width bound (applied on the host after the kernel) and a
+# Fisher matrix singular to working precision (decided in the kernel by `_invert_fisher`). The ROIs below are
 # rendered noise-free by SMLMSim: a Gaussian PSF on a 9 x 9 sCMOS camera (0.1 um pixels,
 # gain 1, offset 0, read noise 1 e-) with the emitter beyond the box edge, fitted with
 # GaussianXYNBS. The first (x 5, y 12 px, 10,000 photons, PSF sigma 0.13 um, background 10
@@ -39,6 +39,52 @@ end
         @test e.σ_xy == 0
         @test isfinite(e.x) && isfinite(e.y) && isfinite(e.photons) && isfinite(e.pvalue)
         @test info.n_converged == 1
+    end
+
+    @testset "a fitted width on its limit reports Inf" begin
+        # Spots of 20,000 photons on a background of 5, 21 x 21 pixels, noise-free, whose
+        # widths in x and y are inside the limits of 0.3 and 5 pixels or beyond one of them.
+        # With finite uncertainties a true width of 0.6 um came back as 0.500 +- 0.010 um.
+        camera = IdealCamera(64, 64, 0.1f0)
+        function width_fit(σx, σy, model; constraints = nothing)
+            psf = GaussMLE.to_pixel_units(GaussianXYNBSXSY(), 0.1f0)
+            theta = GaussMLE.Params{6}(11, 11, 20000, 5, σx / 0.1, σy / 0.1)
+            mu = Float32[GaussMLE.evaluate_psf(psf, i, j, theta) for i in 1:21, j in 1:21]
+            batch = ROIBatch(
+                reshape(mu, 21, 21, 1), Int32[1], Int32[1], Int32[1], camera
+            )
+            smld, info = fit(batch; psf_model = model, backend = :cpu, constraints)
+            @test info.n_converged == 1
+            return only(smld.emitters)
+        end
+        xy_sigmas(e) = (e.σ_x, e.σ_y, e.σ_photons, e.σ_bg, e.σ_σx, e.σ_σy)
+
+        for (width, limit) in ((0.6, 0.5), (0.02, 0.03))
+            e = width_fit(width, width, GaussianXYNBS())
+            @test e.σ ≈ limit atol = 1.0e-6
+            @test all(==(Inf32), emitter_sigmas(e)) && e.σ_xy == 0
+            @test isfinite(e.x) && isfinite(e.photons) && isfinite(e.pvalue)
+        end
+        # One of two widths is enough, whichever it is
+        for (σx, σy) in ((0.6, 0.13), (0.13, 0.6))
+            e = width_fit(σx, σy, GaussianXYNBSXSY())
+            @test max(e.σx, e.σy) ≈ 0.5 atol = 1.0e-6
+            @test all(==(Inf32), xy_sigmas(e)) && e.σ_xy == 0
+        end
+        # Inside the limits nothing changes
+        @test all(isfinite, emitter_sigmas(width_fit(0.45, 0.45, GaussianXYNBS())))
+        @test all(isfinite, xy_sigmas(width_fit(0.45, 0.13, GaussianXYNBSXSY())))
+        # A wider limit from the caller measures the wide spot; a width held fixed is no hit
+        limits(lo, hi) = GaussMLE.ParameterConstraints{5}(
+            GaussMLE.Params{5}(-1, -1, 1, 0.01, lo),
+            GaussMLE.Params{5}(23, 23, Inf32, Inf32, hi),
+            GaussMLE.Params{5}(1, 1, Inf32, Inf32, 0.5),
+        )
+        wide = width_fit(0.6, 0.6, GaussianXYNBS(); constraints = limits(0.3, 10))
+        @test wide.σ ≈ 0.6 atol = 1.0e-3
+        @test all(isfinite, emitter_sigmas(wide))
+        held = width_fit(0.45, 0.45, GaussianXYNBS(); constraints = limits(4.5, 4.5))
+        @test isfinite(held.σ_x) && isfinite(held.σ_y)
     end
 
     @testset "a ROI with a Fisher matrix singular to accumulation error" begin

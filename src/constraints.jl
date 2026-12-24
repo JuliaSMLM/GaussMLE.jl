@@ -82,6 +82,12 @@ _photon_background_indices(::PSFModel) = ()
 _photon_background_indices(::Union{GaussianXYNB, GaussianXYNBS, GaussianXYNBSXSY}) = (3, 4)
 _photon_background_indices(::AstigmaticXYZNB) = (4, 5)
 
+# Positions of the fitted PSF widths in a model's parameter vector, for the models that fit
+# them: a fit whose width ends on a bound is marked (`_mark_pinned_fits!`).
+_width_indices(::PSFModel) = ()
+_width_indices(::GaussianXYNBS) = (5,)
+_width_indices(::GaussianXYNBSXSY) = (5, 6)
+
 # The fit takes the log of each pixel's expected count plus read-noise variance, which a
 # negative photon count or background can make negative, so lower bounds below zero (or
 # NaN) are refused before the kernel runs.

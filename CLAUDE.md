@@ -292,8 +292,9 @@ The kernel uses the Fisher matrix for both optimization and uncertainty estimati
      x or y (and z for AstigmaticXYZNB and SplinePSFModel) ended exactly on a lower or
      upper bound of the constraints the kernel used did not localize an emitter inside the
      allowed region: its uncertainties are `Inf` and covariances zero too; parameters,
-     log-likelihood and p-value are unchanged. A parameter the caller holds fixed
-     (`lower == upper`) is not a bound hit
+     log-likelihood and p-value are unchanged. The same holds for a fitted width
+     (`_width_indices`: GaussianXYNBS, GaussianXYNBSXSY) on its bound. A parameter the
+     caller holds fixed (`lower == upper`) is not a bound hit
    - Off-diagonal correlations matter for CRLB
 
 **SIGN CONVENTION** (unified_kernel.jl): the gradient is of the log-likelihood (ascent), and

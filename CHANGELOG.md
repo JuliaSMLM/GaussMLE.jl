@@ -21,6 +21,13 @@ uncertainties and p-values of every model change.
   the quadratic model. The damping follows the ratio of actual to predicted gain (Nielsen's
   rule), a gain too small for the Float32 objective to resolve is taken from the gradients
   (the trapezoid along the step), and the whole step is scaled to its limits.
+- **Fitted widths scatter as their uncertainty says.** The 20 steps of 0.4.2 left the widths of
+  `GaussianXYNBS` near their start of 1.3 pixels when the background was high, so they
+  scattered less than the Cramér-Rao bound allows an unbiased fit. In simulations of a spot 1.7
+  pixels wide (1,000 photons, 9-pixel boxes, background 5 to 80 per pixel) the scatter was 0.82
+  to 0.92 of the stated uncertainty and the median width 1 to 2 % too small; it is now 1.02 to
+  1.11 and within 1 %. The stated uncertainty hardly changed. A cut on fitted widths that was
+  tuned on 0.4.2 therefore drops more spots and needs its limit set again.
 - `iterations` caps the Levenberg-Marquardt pixel passes of a fit (of each start for
   `AstigmaticXYZNB` and `SplinePSFModel`): `iterations = k` takes at most k - 1 steps and
   `iterations = 1` returns the start (the best of its starts, for those two models), where
@@ -36,8 +43,9 @@ uncertainties and p-values of every model change.
   scales the whole step instead of clamping each component.
 - p-values come from the Pearson statistic for both cameras; the IdealCamera p-value used
   the Poisson deviance, which is not chi-squared at low counts.
-- A fit whose x or y (or z) ends on a bound, or whose Fisher matrix is singular to working
-  precision, reports infinite uncertainties and zero covariances.
+- A fit whose x, y, z or fitted width ends on a bound, or whose Fisher matrix is singular to
+  working precision, reports infinite uncertainties and zero covariances. A width stopped at
+  its limit of 5 pixels (or 0.3) came back as an ordinary result with a small uncertainty.
 - The CRLB is the inverse of the Jacobi-scaled Fisher matrix with no absolute regularizer
   (which made the photon CRLB too small for bright emitters).
 - `fit(::Array)` reports each emitter's x and y within its own ROI (microns from the ROI's
@@ -143,6 +151,12 @@ uncertainties and p-values of every model change.
   `true_params` may have any real element type; Float64 threw for `GaussianXYNB` and
   `AstigmaticXYZNB`. A ROI larger than the sensor is refused in every mode; `:grid` gave
   unset corners.
+
+- Documentation: the bead calibration of `AstigmaticXYZNB` was three lines without code, and
+  followed as written it put dye spots up to 59 nm too close to focus in simulations, because
+  the Gaussian widths of a real spot depend on its background per photon. The 3D page now
+  matches the bead images to the dye, checks the heights on the beads, says when `σ_z` is the
+  scatter, and shows the spline fit, which needs no matching.
 
 ### Removed
 

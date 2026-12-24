@@ -63,6 +63,10 @@ sigma_uncertainties = [e.σ_σ for e in smld.emitters]
 - PSF width is unknown
 - Quality control (filter by PSF width)
 
+The width is held between 0.3 and 5 pixels. A fit that ends on either limit reports infinite
+uncertainties, for this model and for either width of `GaussianXYNBSXSY`; see the PSF width
+example ([PSF Width Fitting Example](@ref)), which also shows how to raise the limit.
+
 ### GaussianXYNBSXSY - Anisotropic 2D Gaussian
 
 Model with 6 fitted parameters for elliptical PSFs:
@@ -103,6 +107,8 @@ Model for 3D localization using engineered astigmatism (5 fitted parameters):
 - **bg**: Background counts per pixel
 
 The z-position is encoded in the PSF shape through astigmatism calibration parameters.
+Measure them on beads as in [Calibration from Beads](@ref): widths of bright beads as recorded do
+not hold for a dye, and `σ_z` can be smaller than the scatter of z.
 
 ```julia
 using GaussMLE
@@ -449,8 +455,9 @@ in `adapt_structure`, as `SplinePSFModel` does with its point PSF. `simple_initi
 return an `SVector`, as `SplinePSFModel`'s does, not an `MVector`. Otherwise the fit fails
 with a `GPUCompiler.KernelError` ("passing non-bitstype argument").
 
-Two optional methods give the roles of a model's parameters. Both are internal names, and
-without them a model is treated as 2D and its bounds are not checked:
+Three optional methods give the roles of a model's parameters. All are internal names, and
+without them a model is treated as 2D, its bounds are not checked and a width bound is not
+marked:
 
 - `GaussMLE._has_axial_position(::Type{<:MyModel}) = true` when parameter 3 is z (the
   x, y, z, N, bg order of `AstigmaticXYZNB` and `SplinePSFModel`). The fit then reports the
@@ -461,6 +468,8 @@ without them a model is treated as 2D and its bounds are not checked:
   count and the background. The fit then refuses a negative lower bound on either with an
   `ArgumentError`. Without it no bound is checked; where the expected count plus the
   read-noise variance is negative, the objective is minus infinity, so a fit stays defined.
+- `GaussMLE._width_indices(::MyModel) = (5,)`, the positions of fitted PSF widths. A fit with
+  one of them on a bound then gets infinite uncertainties.
 
 ## Model Comparison
 

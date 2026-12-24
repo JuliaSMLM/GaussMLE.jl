@@ -95,7 +95,7 @@ end
 
 ## Uncertainties (CRLB)
 Every uncertainty is `Inf` (and the covariances zero) for a fit that ended on a
-position bound or whose Fisher matrix is singular to working precision.
+position or width bound or whose Fisher matrix is singular to working precision.
 
 - `σ_x::T`, `σ_y::T`: Position uncertainties (microns)
 - `σ_xy::T`: Position covariance (microns²) - off-diagonal of Fisher matrix inverse
@@ -163,7 +163,7 @@ end
 
 ## Uncertainties (CRLB)
 Every uncertainty is `Inf` (and the covariances zero) for a fit that ended on a
-position bound or whose Fisher matrix is singular to working precision.
+position or width bound or whose Fisher matrix is singular to working precision.
 
 - `σ_x::T`, `σ_y::T`: Position uncertainties (microns)
 - `σ_xy::T`: Position covariance (microns²) - off-diagonal of Fisher matrix inverse

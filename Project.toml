@@ -36,6 +36,7 @@ ExplicitImports = "1"
 KernelAbstractions = "0.9.38 - 0.10"
 LinearAlgebra = "1"
 Logging = "1"
+LsqFit = "0.16"
 MicroscopePSFs = "0.5.6"
 Pkg = "1"
 PrecompileTools = "1"
@@ -57,6 +58,7 @@ Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
 ExplicitImports = "7d51a73a-1435-4ff3-83d9-f097790105c7"
 Logging = "56ddb016-857b-54e1-b83d-db4d58db5568"
+LsqFit = "2fda8390-95c7-5789-9bda-21331edee243"
 MicroscopePSFs = "de9ac726-48a4-48ab-84b0-1c03c7c18929"
 Pkg = "44cfe95a-1eb2-52ea-b672-e2afdf69b78f"
 Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
@@ -67,6 +69,6 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
 test = [
-    "Aqua", "Documenter", "ExplicitImports", "Logging", "MicroscopePSFs", "Pkg", "Printf",
-    "SMLMSim", "Statistics", "TOML", "Test",
+    "Aqua", "Documenter", "ExplicitImports", "Logging", "LsqFit", "MicroscopePSFs", "Pkg",
+    "Printf", "SMLMSim", "Statistics", "TOML", "Test",
 ]
