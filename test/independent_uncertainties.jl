@@ -4,14 +4,14 @@
 # they were wrong:
 # - pixels that are not square: a width was converted with the x pixel size along y too, and
 #   on 0.1313 x 0.1258 um pixels the astigmatic z came out up to 29 nm off;
-# - a parameter held fixed (equal bounds): it counted as estimated, and the photon scatter was
-#   0.87 of the reported uncertainty with the width held and 0.89 with the background held.
+# - a parameter held fixed (equal bounds): it counted as estimated, and the uncertainties of the
+#   others were too large, most in small boxes: that of the photons by 14 % with the width held
+#   and 18 % with the background held in the 9-pixel boxes below.
 using Test, GaussMLE, SMLMData, Random, Statistics, LinearAlgebra, StaticArrays
 using SMLMSim: poisson_noise
 using Distributions: Chisq, ccdf
 using SpecialFunctions: erf
 
-const BOX = 13
 const CALIBRATION = (0.13, 0.14, 0.05, -0.05, 0.01, -0.01, 0.15, 0.4)
 
 # Share of a Gaussian at `c`, `σ` wide, on pixel k of size a (pixel 1 starts at 0), microns
@@ -28,25 +28,25 @@ function two_widths(::AstigmaticXYZNB, p)
 end
 light(model, p) = model isa AstigmaticXYZNB ? (p[4], p[5]) : (p[3], p[4])
 
-function expected(model, p, (px, py))
+function expected(model, p, (px, py); box = 13)
     σx, σy = two_widths(model, p)
     N, bg = light(model, p)
     return [
         bg + N * share(j, p[1], σx, px) * share(i, p[2], σy, py)
-            for i in 1:BOX, j in 1:BOX
+            for i in 1:box, j in 1:box
     ]
 end
 
 # Cramér-Rao bound (covariance) of the parameters `free`, the others known
-function bound(model, p, pixel, free = eachindex(p))
+function bound(model, p, pixel, free = eachindex(p); box = 13)
     slopes = map(free) do k
         h = 1.0e-4 * max(abs(p[k]), 0.1)
         up, down = copy(p), copy(p)
         up[k] += h
         down[k] -= h
-        (expected(model, up, pixel) .- expected(model, down, pixel)) ./ 2h
+        (expected(model, up, pixel; box) .- expected(model, down, pixel; box)) ./ 2h
     end
-    mu = expected(model, p, pixel)
+    mu = expected(model, p, pixel; box)
     return inv([sum(a .* b ./ mu) for a in slopes, b in slopes])
 end
 
@@ -56,9 +56,9 @@ values(::GaussianXYNBSXSY) = (:x, :y, :photons, :bg, :σx, :σy)
 values(::AstigmaticXYZNB) = (:x, :y, :z, :photons, :bg)
 column(smld, name) = Float64[getfield(e, name) for e in smld.emitters]
 
-function noisy_batch(model, p, camera, pixel, n)
-    mu = expected(model, p, pixel)
-    data = Array{Float32}(undef, BOX, BOX, n)
+function noisy_batch(model, p, camera, pixel, n; box = 13)
+    mu = expected(model, p, pixel; box)
+    data = Array{Float32}(undef, box, box, n)
     for k in 1:n
         data[:, :, k] .= poisson_noise(mu)
     end
@@ -67,12 +67,12 @@ function noisy_batch(model, p, camera, pixel, n)
 end
 
 # Bias, reported uncertainty against the bound, and scatter of n fits; `free` are fitted
-function check_fits(model, p, pixel, free, constraints; n = 4000)
+function check_fits(model, p, pixel, free, constraints; n = 4000, box = 13)
     camera = IdealCamera(32, 32, pixel)
-    batch = noisy_batch(model, p, camera, pixel, n)
+    batch = noisy_batch(model, p, camera, pixel, n; box)
     smld, info = fit(batch; psf_model = model, backend = :cpu, constraints)
     @test info.n_converged >= 0.995 * n
-    C = bound(model, p, pixel, free)
+    C = bound(model, p, pixel, free; box)
     for (c, k) in enumerate(free)
         name = values(model)[k]
         fitted, reported = column(smld, name), column(smld, Symbol(:σ_, name))
@@ -111,7 +111,7 @@ const TRUTHS = (
         for (model, p) in TRUTHS
             data = Float32.(expected(model, p, pixel))
             one32 = ones(Int32, 1)
-            batch = ROIBatch(reshape(data, BOX, BOX, 1), one32, one32, one32, camera)
+            batch = ROIBatch(reshape(data, 13, 13, 1), one32, one32, one32, camera)
             e = only(first(fit(batch; psf_model = model, backend = :cpu)).emitters)
             sd = sqrt.(diag(bound(model, p, pixel)))
             @test all(
@@ -131,7 +131,7 @@ const TRUTHS = (
             length(p) >= 5 && !(model isa AstigmaticXYZNB) && (params[5] /= pixel[1])
             length(p) == 6 && (params[6] /= pixel[2])
             batch = generate_roi_batch(
-                camera, model; roi_size = BOX, true_params = repeat(params, 1, n), n_rois = n
+                camera, model; roi_size = 13, true_params = repeat(params, 1, n), n_rois = n
             )
             mu = expected(model, p, pixel)
             @test all(abs.(dropdims(mean(batch.data; dims = 3); dims = 3) .- mu) .< 5 .* sqrt.(mu ./ n))
@@ -154,9 +154,11 @@ end
 
 @testset "Parameters held fixed" begin
     pixel = (0.1, 0.1)
+    box = 9
+    plain_spot = [0.47, 0.44, 2000.0, 10.0]
     # Bounds of the default constraints with parameter k held at `at` (pixels, photons, um)
     function holding(model, held::Pair...)
-        c = GaussMLE.default_constraints(model, BOX)
+        c = GaussMLE.default_constraints(model, box)
         lower, upper = collect(c.lower), collect(c.upper)
         for (k, at) in held
             lower[k] = upper[k] = at
@@ -165,16 +167,16 @@ end
     end
     Random.seed!(12)
     cases = (
-        ("width", TRUTHS[2]..., (5 => 1.3,)),
-        ("background", TRUTHS[1]..., (4 => 10.0,)),
-        ("position", TRUTHS[1]..., (1 => 9.0, 2 => 8.5)),
-        ("height", TRUTHS[5]..., (3 => 0.3,)),
+        ("width", GaussianXYNBS(), [plain_spot; 0.13], (5 => 1.3,)),
+        ("background", GaussianXYNBS(), [plain_spot; 0.13], (4 => 10.0,)),
+        ("position", GaussianXYNB(0.13f0), plain_spot, (1 => 5.2, 2 => 4.9)),
+        ("height", ASTIG, [0.47, 0.44, 0.1, 2000.0, 10.0], (3 => 0.1,)),
     )
     for (what, model, p, held) in cases
         @testset "$what" begin
             fixed = first.(held)
             free = setdiff(eachindex(p), fixed)
-            smld = check_fits(model, p, pixel, free, holding(model, held...))
+            smld = check_fits(model, p, pixel, free, holding(model, held...); box)
             # A known value has no uncertainty and no covariance with the others
             for k in fixed
                 name = values(model)[k]
@@ -187,27 +189,26 @@ end
 
     @testset "a held width is the model of fixed width" begin
         # Same spots, same model written two ways: same uncertainties and p-values
-        model, p = TRUTHS[2]
-        batch = noisy_batch(model, p, IdealCamera(32, 32, 0.1), pixel, 200)
+        model, p = GaussianXYNBS(), [plain_spot; 0.13]
+        batch = noisy_batch(model, p, IdealCamera(32, 32, 0.1), pixel, 200; box)
         held, _ = fit(batch; psf_model = model, backend = :cpu, constraints = holding(model, 5 => 1.3))
         plain, _ = fit(batch; psf_model = GaussianXYNB(0.13f0), backend = :cpu)
         for name in (:x, :y, :photons, :σ_x, :σ_y, :σ_photons, :σ_bg, :pvalue)
             @test column(held, name) ≈ column(plain, name) rtol = 1.0e-3
         end
-        # p-value by hand: 165 = 169 pixels - 4 fitted parameters
+        # p-value by hand: 77 = 81 pixels - 4 fitted parameters
         e = first(held.emitters)
-        mu = expected(model, [e.x, e.y, e.photons, e.bg, e.σ], pixel)
+        mu = expected(model, [e.x, e.y, e.photons, e.bg, e.σ], pixel; box)
         pearson = sum(abs2.(batch.data[:, :, 1] .- mu) ./ mu)
-        @test e.pvalue ≈ ccdf(Chisq(165), pearson) rtol = 1.0e-3
+        @test e.pvalue ≈ ccdf(Chisq(77), pearson) rtol = 1.0e-3
     end
 
     @testset "a held parameter without information leaves the others finite" begin
         # Both widths symmetric about z = 0: no information about z there
         model = AstigmaticXYZNB{Float32}(0.13, 0.13, 0, 0, 0, 0, 0, 0.4)
-        flat = [0.85, 0.8, 2000.0, 10.0]
-        batch = noisy_batch(GaussianXYNB(0.13f0), flat, IdealCamera(32, 32, 0.1), pixel, 1)
+        batch = noisy_batch(GaussianXYNB(0.13f0), plain_spot, IdealCamera(32, 32, 0.1), pixel, 1)
         e = only(first(fit(batch; psf_model = model, backend = :cpu, constraints = holding(model, 3 => 0.0))).emitters)
-        sd = sqrt.(diag(bound(GaussianXYNB(0.13f0), flat, pixel)))
+        sd = sqrt.(diag(bound(GaussianXYNB(0.13f0), plain_spot, pixel; box)))
         @test e.σ_z == 0
         @test [e.σ_x, e.σ_y, e.σ_photons, e.σ_bg] ≈ sd rtol = 0.1
     end

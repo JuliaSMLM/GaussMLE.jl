@@ -29,7 +29,7 @@ The x and y focal minima occur at z=+γ and z=−γ respectively. For the calibr
 | `Bx`, `By` | Quartic correction coefficients | -0.05 to 0.05 |
 
 A calibration can lie outside these ranges: the diffraction spot calibrated below (1.4 NA, 670 nm)
-gives `σx₀` 0.09 μm, `γ` 0.20 μm, `d` 0.27 μm, `Ax` 0.55 and `Bx` 0.33. The check on the beads
+gives `σx₀` 0.09 μm, `γ` 0.18 μm, `d` 0.28 μm, `Ax` 0.24 and `Bx` 0.31. The check on the beads
 decides whether it is right.
 
 The focal plane offset `γ` determines the separation between the two astigmatic foci. Larger `γ` gives better z-resolution but reduces the usable z-range.
@@ -161,7 +161,7 @@ The `AstigmaticXYZNB` model returns `Emitter3DFitGaussMLE` emitters with:
 | `σ_xy`, `σ_xz`, `σ_yz` | Position covariances (off-diagonal of Fisher matrix inverse) | microns² |
 | `σ_photons` | Signal uncertainty | photons (IdealCamera), electrons (sCMOS) |
 | `σ_bg` | Background uncertainty | photons/pixel (IdealCamera), electrons/pixel (sCMOS) |
-| `pvalue` | Goodness-of-fit p-value (Pearson χ² statistic, df = n_pixels - n_params) | 0-1 |
+| `pvalue` | Goodness-of-fit p-value (Pearson χ² statistic, df = pixels − fitted parameters) | 0-1 |
 
 ## Quality Filtering
 
@@ -186,20 +186,21 @@ println("Kept $(length(precise.emitters))/$(length(smld.emitters)) with good 3D 
 ## Calibration from Beads
 
 `AstigmaticXYZNB` needs the two width curves of your microscope: `σx₀`, `σy₀`, `Ax`, `Ay`,
-`Bx`, `By`, `γ` and `d`. They come from images of beads at known heights: match the background
-of the bead images to the dye, measure σx and σy at each height, fit the two curves, and check
-the heights on the beads.
+`Bx`, `By`, `γ` and `d`. They come from a stack of bead images at known heights: match the
+background of the images to the dye, measure σx and σy, fit the two curves and the height of
+focus, and check the heights on the beads.
 
 ### Why the background has to match
 
 The spot of a microscope is not a Gaussian. The widths of the Gaussian that fits it best depend
 on how much of the spot's faint outer part stands out of the background, so they depend on the
 background per photon. Beads are bright and have little of it, and a dye has more. Widths
-measured on beads as recorded therefore do not hold for the dye. In simulations of diffraction
-spots within 0.4 μm of focus, dye spots came out up to 32 and 45 nm too close to focus (two
-strengths of astigmatism) at 1,500 photons on a background of 10 per pixel, and up to 59 nm at
-800 photons on 20, while the bead widths and their curves looked right. On spots drawn from the
-Gaussian model itself the error is below 2 nm.
+measured on beads as recorded therefore do not hold for the dye. Three
+simulations of diffraction spots within 0.4 μm of focus show it: 1,500 photons on a background
+of 10 per pixel with an astigmatism of 0.4 rad, the same with 0.25 rad, and 800 photons on 20
+with 0.4 rad. The dye spots came out up to 35, 43 and 62 nm too close to focus, while the bead
+widths and their curves looked right. On spots drawn from the Gaussian model itself the error
+is below 2 nm.
 
 A constant added to the bead images raises their background per photon to that of the dye. It
 costs no light, and in the same simulations it gave the same calibration as dimming the bead
@@ -208,99 +209,122 @@ background of the dye need no constant.
 
 ### The data
 
-`beads` holds one box per bead image and `heights` the height of each. `spots` holds boxes
-around single molecules of the movie, whose heights are not known. All are in photoelectrons,
-`gain .* (counts .- offset)`. Here they are simulated, with an astigmatic diffraction spot that
-is not Gaussian; put your own images in their place.
+`beads` holds one box per bead image and `heights` the height of the bead in each, on the
+stage's own scale: its zero can be anywhere. `spots` holds boxes around single molecules of the
+movie, whose heights are not known. All are in photoelectrons, `gain .* (counts .- offset)`.
+Here they are simulated, with an astigmatic diffraction spot that is not Gaussian; put your own
+images in their place, and set the pixel size of your camera:
 
 ```@example calibration
 using GaussMLE, LsqFit, Statistics
 using MicroscopePSFs, SMLMSim, SMLMData, Random
 
+pixel_size = 0.1                             # μm; a tuple (x, y) for pixels that are not square
+box = 13                                     # side of a box, in pixels
+
+# Boxes with the camera's pixel size: a plain array would be fitted as 0.1 μm pixels
+camera = IdealCamera(box, box, pixel_size)
+batch(images) = (one = ones(Int32, size(images, 3)); ROIBatch(images, one, one, one, camera))
+
+# --- The simulation, in place of your images ---
 Random.seed!(1)
 aberration = ZernikeCoefficients(15)
 aberration.phase[6] = 0.4                    # astigmatism
 psf = SplinePSF(ScalarPSF(1.4, 0.67, 1.518; zernike_coeffs = aberration),
-    -1.1:0.05:1.1, -1.1:0.05:1.1, -0.7:0.1:0.7)
+    -1.4:0.05:1.4, -1.4:0.05:1.4, -0.7:0.1:0.7)
 
-# One 13 x 13 box of 0.1 μm pixels per height, the emitter anywhere in the central pixel
-function simulate(psf, heights, photons, background)
-    n = length(heights)
-    camera = IdealCamera(13, 13, 0.1)
-    emitters = [Emitter3DFit{Float64}(0.6 + 0.1rand(), 0.6 + 0.1rand(), heights[k], photons[k],
-                    zeros(6)...; frame = k) for k in 1:n]
+# One image per height z above focus, the emitter anywhere in the central pixel
+function simulate(psf, z, photons, background)
+    n = length(z)
+    place(size) = (box ÷ 2 + rand()) * size
+    emitters = [Emitter3DFit{Float64}(place(first(pixel_size)), place(last(pixel_size)), z[k],
+                    photons[k], zeros(6)...; frame = k) for k in 1:n]
     images, _ = gen_images(BasicSMLD(emitters, camera, n, 1), psf;
         bg = background, poisson_noise = true)
     return Float32.(images)
 end
 
-heights = repeat(-0.6:0.05:0.6; inner = 5)   # μm, five beads at each height
-beads = simulate(psf, heights, fill(12_000.0, length(heights)), 8.0)
+heights = repeat(0.0:0.05:1.2; inner = 5)    # μm, five beads at each height; focus is at 0.57
+beads = simulate(psf, heights .- 0.57, fill(12_000.0, length(heights)), 8.0)
 spots = simulate(psf, 0.8 .* rand(600) .- 0.4, 500 .+ 1000 .* randexp(600), 10.0)
 nothing # hide
 ```
 
 ### Match the background
 
-Fit the beads and the spots with two free widths, and add what the beads lack:
+Fit the beads and the spots with two free widths. The bead's spot is smallest near focus, which
+gives a first guess of its height. Then add the background that the beads lack:
 
 ```@example calibration
-free_widths = GaussMLEConfig(psf_model = GaussianXYNBSXSY())
-bead_fits = first(fit(beads, free_widths)).emitters
-spot_fits = first(fit(spots, free_widths)).emitters
+free_widths(images) =
+    first(fit(batch(images), GaussMLEConfig(psf_model = GaussianXYNBSXSY()))).emitters
+bead_fits, spot_fits = free_widths(beads), free_widths(spots)
 
-near = abs.(heights) .<= 0.4                 # the heights the movie covers
-bead_photons = median(e.photons for e in bead_fits[near])
-bead_background = median(e.bg for e in bead_fits[near])
+area(h) = median(e.σx * e.σy for e in bead_fits[heights .== h])
+near_focus = argmin(area, unique(heights))
+used = abs.(heights .- near_focus) .<= 0.5   # μm: the heights of the movie and 0.1 more
+
+bead_photons = median(e.photons for e in bead_fits[used])
+bead_background = median(e.bg for e in bead_fits[used])
 background_per_photon = median(e.bg / e.photons for e in spot_fits)
-
 added = bead_photons * background_per_photon - bead_background
-matched = beads .+ Float32(added)
+matched = beads[:, :, used] .+ Float32(added)
 println("added to every pixel: ", round(added; digits = 1), " photoelectrons")
 ```
 
 Read noise acts as background. On an sCMOS camera, use `(e.bg + readnoise^2) / e.photons` for the
-dye, with the read noise in electrons. A negative `added` means that the beads have more
+dye, with the read noise in electrons. (With 3 electrons on a background of 5, the largest error
+was 12 nm with this term and 23 nm without.) A negative `added` means that the beads have more
 background per photon than the dye: record brighter beads.
 
 ### Fit the curves
 
+The height of focus is fitted with the curves. A width that stopped at its limit of 5 pixels is
+left out: such a fit reports infinite uncertainties.
+
 ```@example calibration
-matched_fits = first(fit(matched, free_widths)).emitters
-z = sort(unique(heights))
-at(h) = matched_fits[heights .== h]
-σx = [median(e.σx for e in at(h)) for h in z]
-σy = [median(e.σy for e in at(h)) for h in z]
+matched_fits = free_widths(matched)
+good = [isfinite(e.σ_x) for e in matched_fits]
+h = heights[used][good]
+σx = [e.σx for e in matched_fits[good]]
+σy = [e.σy for e in matched_fits[good]]
 
 width(z, σ0, A, B, γ, d) =
     (u = (z - γ) / d; σ0 * sqrt(max(1 + u^2 + A * u^3 + B * u^4, 1e-6)))
-curves(z, p) = [width.(z, p[1], p[3], p[5], p[7], p[8]);     # σx₀, Ax, Bx,  γ, d
-                width.(z, p[2], p[4], p[6], -p[7], p[8])]    # σy₀, Ay, By, -γ, d
-γ_start = σx[1] > σy[1] ? 0.15 : -0.15       # negative when the lens is turned by 90 degrees
-curve = curve_fit(curves, z, [σx; σy], [0.1, 0.1, 0.0, 0.0, 0.0, 0.0, γ_start, 0.4])
-psf_model = AstigmaticXYZNB{Float32}(coef(curve)...)
-println("σx₀, σy₀, Ax, Ay, Bx, By, γ, d = ", round.(coef(curve); digits = 3))
+function curves(h, p)                        # p: σx₀, σy₀, Ax, Ay, Bx, By, γ, d, focus
+    z = h .- p[9]
+    return [width.(z, p[1], p[3], p[5], p[7], p[8]); width.(z, p[2], p[4], p[6], -p[7], p[8])]
+end
+low = h .< near_focus
+γ_start = mean(σx[low]) > mean(σy[low]) ? 0.15 : -0.15   # negative: lens turned by 90 degrees
+start = [0.1, 0.1, 0.0, 0.0, 0.0, 0.0, γ_start, 0.4, near_focus]
+p = coef(curve_fit(curves, h, [σx; σy], start))
+psf_model = AstigmaticXYZNB{Float32}(p[1:8]...)
+focus = p[9]
+println("σx₀, σy₀, Ax, Ay, Bx, By, γ, d = ", round.(p[1:8]; digits = 3))
+println("focus at ", round(focus; digits = 3), " μm on the stage's scale")
 ```
 
 ### Check the heights
 
-Fit the matched beads with the calibration and compare with the heights you set:
+Fit the matched beads with the calibration and compare with the heights you set. The fitted z is
+the height above focus:
 
 ```@example calibration
-checked = first(fit(matched, GaussMLEConfig(; psf_model))).emitters
-for h in -0.4:0.1:0.4
-    here = isapprox.(heights, h; atol = 1e-6)
-    error = median(e.z for e in checked[here]) - h
-    println("z = ", h, " μm: error ", round(1000 * error; digits = 1), " nm")
+checked = first(fit(batch(matched), GaussMLEConfig(; psf_model))).emitters
+for stage in unique(heights[used])[1:2:end]
+    error = median(e.z for e in checked[heights[used] .== stage]) - (stage - focus)
+    println("z = ", round(stage - focus; digits = 2), " μm: error ",
+        round(1000 * error; digits = 1), " nm")
 end
 ```
 
 Use the range of heights in which the error is small enough for your question, and set the z
 bounds to it ([Models](@ref)). What is left here is mostly the curves' own misfit: their formula
-does not follow the widths of a diffraction spot exactly. In the three simulations above, the
-largest error of the dye spots was then 12, 22 and 12 nm in place of 32, 45 and 59 nm. Spots with a different background per
-photon than the one you matched keep part of the error: in the two simulations at 1,500 photons,
-up to 28 nm at half the photons and 24 nm at twice.
+does not follow the widths of a diffraction spot exactly, and less so far from focus, so fit them
+no farther out than the movie needs. In the three simulations above, the largest error of the
+dye spots was then 16, 15 and 12 nm. Spots with a different background per photon than the one
+you matched keep part of the error: up to 24 nm at half the photons and 28 nm at twice.
 
 The heights are those of the bead above the focal plane, not of the stage. With an oil objective
 and a sample in water the two do not move by the same distance, and this recipe does not correct
@@ -310,15 +334,14 @@ that.
 
 `σ_z` is the Cramér-Rao bound for a spot of exactly the shape of the model. It is the scatter of
 repeated measurements when the shape is right, and it never contains the error of the
-calibration. The same three simulations, at nine heights within 0.4 μm of focus, 3,000 spots
-each:
+calibration. The same three simulations, at nine heights within 0.4 μm of focus, 2,000 spots each:
 
 | Fit | Spots | Scatter of z / `σ_z` | Fits with `pvalue` < 0.05 |
 |-----|-------|----------------------|---------------------------|
-| `AstigmaticXYZNB`, matched | drawn from the model | 0.96 to 1.06 | 5 to 6 % |
-| `AstigmaticXYZNB`, matched | diffraction, 1,500 photons on 10 | 0.95 to 1.74 | 30 to 67 % |
-| `AstigmaticXYZNB`, matched | diffraction, 800 photons on 20 | 1.07 to 1.54 | 7 to 13 % |
-| `SplinePSFModel` | diffraction, all three | 0.95 to 1.04 | 4 to 6 % |
+| `AstigmaticXYZNB`, matched | drawn from the model | 0.94 to 1.05 | 4 to 5 % |
+| `AstigmaticXYZNB`, matched | diffraction, 1,500 photons on 10 | 1.04 to 1.59 | 29 to 66 % |
+| `AstigmaticXYZNB`, matched | diffraction, 800 photons on 20 | 1.09 to 1.47 | 8 to 14 % |
+| `SplinePSFModel` | diffraction, all three | 0.96 to 1.05 | 4 to 6 % |
 
 The scatter exceeds `σ_z` most near ±0.2 μm. `σ_x` and `σ_y` were right to 8 % in every row.
 
@@ -337,14 +360,14 @@ A tabulated PSF has the shape of the spot, so nothing has to be matched. [`Splin
 takes a PSF measured from a bead stack (see [Models](@ref)) or, as here, a calculated one:
 
 ```@example calibration
-spline = GaussMLEConfig(psf_model = SplinePSFModel(psf; pixel_size = 0.1))
+spline = GaussMLEConfig(psf_model = SplinePSFModel(psf; pixel_size))
 astigmatic = GaussMLEConfig(; psf_model)
-for h in (-0.4, -0.2, 0.0, 0.2, 0.4)
-    dye = simulate(psf, fill(h, 500), fill(1500.0, 500), 10.0)
+for z in (-0.4, -0.2, 0.0, 0.2, 0.4)
+    dye = simulate(psf, fill(z, 500), fill(1500.0, 500), 10.0)
     for (name, fitter) in ("matched calibration" => astigmatic, "spline" => spline)
-        fits = first(fit(dye, fitter)).emitters
-        error = median(e.z for e in fits) - h
-        println("z = ", h, " μm, ", name, ": error ", round(1000 * error; digits = 1), " nm")
+        fits = first(fit(batch(dye), fitter)).emitters
+        error = median(e.z for e in fits) - z
+        println("z = ", z, " μm, ", name, ": error ", round(1000 * error; digits = 1), " nm")
     end
 end
 ```

@@ -33,6 +33,7 @@ Equivalent localization fields to SMLMData.Emitter2DFit, with an additional `pva
 ## Uncertainties (CRLB, microns for spatial)
 Every uncertainty is `Inf` (and the covariances zero) for a fit that ended on a
 position bound or whose Fisher matrix is singular to working precision.
+That of a parameter held fixed is 0.
 
 - `σ_x::T`, `σ_y::T`: Position uncertainties (microns)
 - `σ_xy::T`: Position covariance (microns²) - off-diagonal of Fisher matrix inverse
@@ -43,7 +44,7 @@ position bound or whose Fisher matrix is singular to working precision.
 ## Goodness-of-Fit
 - `pvalue::T`: Goodness-of-fit p-value: the Pearson statistic ∑(d - μ)²/(μ + v) over the
   ROI's pixels, v the sCMOS read-noise variance (zero for IdealCamera), against
-  χ²(df), df = n_pixels - n_params
+  χ²(df), df = pixels − fitted parameters
 
 ## Metadata
 - `frame::Int`: Frame number
@@ -96,6 +97,7 @@ end
 ## Uncertainties (CRLB)
 Every uncertainty is `Inf` (and the covariances zero) for a fit that ended on a
 position or width bound or whose Fisher matrix is singular to working precision.
+That of a parameter held fixed is 0.
 
 - `σ_x::T`, `σ_y::T`: Position uncertainties (microns)
 - `σ_xy::T`: Position covariance (microns²) - off-diagonal of Fisher matrix inverse
@@ -107,7 +109,7 @@ position or width bound or whose Fisher matrix is singular to working precision.
 ## Goodness-of-Fit
 - `pvalue::T`: Goodness-of-fit p-value: the Pearson statistic ∑(d - μ)²/(μ + v) over the
   ROI's pixels, v the sCMOS read-noise variance (zero for IdealCamera), against
-  χ²(df), df = n_pixels - n_params
+  χ²(df), df = pixels − fitted parameters
 
 ## Metadata
 - `frame::Int`: Frame number
@@ -164,6 +166,7 @@ end
 ## Uncertainties (CRLB)
 Every uncertainty is `Inf` (and the covariances zero) for a fit that ended on a
 position or width bound or whose Fisher matrix is singular to working precision.
+That of a parameter held fixed is 0.
 
 - `σ_x::T`, `σ_y::T`: Position uncertainties (microns)
 - `σ_xy::T`: Position covariance (microns²) - off-diagonal of Fisher matrix inverse
@@ -175,7 +178,7 @@ position or width bound or whose Fisher matrix is singular to working precision.
 ## Goodness-of-Fit
 - `pvalue::T`: Goodness-of-fit p-value: the Pearson statistic ∑(d - μ)²/(μ + v) over the
   ROI's pixels, v the sCMOS read-noise variance (zero for IdealCamera), against
-  χ²(df), df = n_pixels - n_params
+  χ²(df), df = pixels − fitted parameters
 
 ## Metadata
 - `frame::Int`: Frame number
@@ -233,6 +236,7 @@ Equivalent localization fields to SMLMData.Emitter3DFit, with an additional `pva
 ## Uncertainties (CRLB, microns for spatial)
 Every uncertainty is `Inf` (and the covariances zero) for a fit that ended on a
 position bound or whose Fisher matrix is singular to working precision.
+That of a parameter held fixed is 0.
 
 - `σ_x::T`, `σ_y::T`, `σ_z::T`: Position uncertainties (microns)
 - `σ_xy::T`, `σ_xz::T`, `σ_yz::T`: Position covariances (microns²) - off-diagonals of
@@ -244,7 +248,7 @@ position bound or whose Fisher matrix is singular to working precision.
 ## Goodness-of-Fit
 - `pvalue::T`: Goodness-of-fit p-value: the Pearson statistic ∑(d - μ)²/(μ + v) over the
   ROI's pixels, v the sCMOS read-noise variance (zero for IdealCamera), against
-  χ²(df), df = n_pixels - n_params
+  χ²(df), df = pixels − fitted parameters
 
 ## Metadata
 - `frame::Int`: Frame number
@@ -297,13 +301,14 @@ background and its uncertainty.
 - `σ_x`, `σ_y`, `σ_z`, `σ_xy`, `σ_xz`, `σ_yz`, `σ_photons`, `σ_bg`: as for
   `Emitter3DFitGaussMLE`, from the inverse of the 6 × 6 Fisher matrix over both images
 - `pvalue::T`: the Pearson statistic over both images' pixels against χ²(df),
-  df = 2 * box^2 - 6
+  df = 2 * box^2 - 6 (one more for each parameter held fixed)
 - `frame`, `dataset`, `track_id`, `id`: metadata
 - `bg2::T`: background per pixel of view 2
 - `σ_bg2::T`: its uncertainty
 
 Every uncertainty is `Inf` (and the covariances zero) for a fit that ended on a position
 bound or whose Fisher matrix is singular to working precision.
+That of a parameter held fixed is 0.
 
     Emitter3DFitJoint{T}(; x, y, z, photons, bg, σ_x, σ_y, σ_z, σ_xy, σ_xz, σ_yz,
                          σ_photons, σ_bg, pvalue, bg2, σ_bg2,

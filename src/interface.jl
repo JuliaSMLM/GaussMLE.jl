@@ -860,7 +860,8 @@ Use `ROIBatch` for real camera calibration and coordinates.
 
 A fit with a singular Fisher matrix, or whose x, y, z or fitted width ended exactly on a
 bound of its constraints, reports `Inf` for every uncertainty and zero covariances; its
-parameters and p-value are as fitted.
+parameters and p-value are as fitted. A parameter held fixed (equal lower and upper bounds)
+counts as known: it reports an uncertainty of 0, and those of the others assume its value.
 
 # Examples
 ```julia
@@ -1179,9 +1180,11 @@ ROI, before any kernel launch.
 
 A fit with a singular Fisher matrix, or whose x, y, z or fitted width ended exactly on a
 bound of its constraints, reports `Inf` for every uncertainty and zero covariances; its
-parameters and p-value are as fitted. A ROI with a NaN or infinite pixel (also from the camera's offset or
-gain) reports `Inf` uncertainties and a p-value of 0; the other ROIs are not affected. A
-batch without ROIs returns a `BasicSMLD` without emitters.
+parameters and p-value are as fitted. A parameter held fixed (equal lower and upper bounds)
+counts as known: it reports an uncertainty of 0, and those of the others assume its value.
+A ROI with a NaN or infinite pixel (also from the camera's offset or gain) reports `Inf`
+uncertainties and a p-value of 0; the other ROIs are not affected. A batch without ROIs
+returns a `BasicSMLD` without emitters.
 
 # Examples
 Fit 10 simulated ROIs on the CPU:

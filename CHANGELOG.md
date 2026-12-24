@@ -47,10 +47,10 @@ uncertainties and p-values of every model change.
   working precision, reports infinite uncertainties and zero covariances. A width stopped at
   its limit of 5 pixels (or 0.3) came back as an ordinary result with a small uncertainty.
 - With a parameter held fixed (equal lower and upper bounds), the reported uncertainties of
-  the others are smaller, because the fixed value now counts as known: that of the photons was
-  12 to 15 % larger than their scatter in simulations with the width or the background fixed.
-  The fixed parameter reports an uncertainty of 0, and the p-value no longer counts it as
-  fitted.
+  the others are smaller, because the fixed value now counts as known: for a spot of 1,000
+  photons on a background of 10 with the background fixed, that of the photons was 7 % too
+  large in a 13-pixel box, 25 % in a 9-pixel box and 79 % in a 7-pixel box. The fixed
+  parameter reports an uncertainty of 0, and the p-value no longer counts it as fitted.
 - The CRLB is the inverse of the Jacobi-scaled Fisher matrix with no absolute regularizer
   (which made the photon CRLB too small for bright emitters).
 - `fit(::Array)` reports each emitter's x and y within its own ROI (microns from the ROI's
@@ -162,9 +162,9 @@ uncertainties and p-values of every model change.
   was wrong. A custom model that converts its widths for square pixels only is refused on
   such a camera with an `ArgumentError`.
 - Documentation: the bead calibration of `AstigmaticXYZNB` was three lines without code, and
-  followed as written it put dye spots up to 59 nm too close to focus in simulations, because
+  followed as written it put dye spots up to 62 nm too close to focus in simulations, because
   the Gaussian widths of a real spot depend on its background per photon. The 3D page now
-  matches the bead images to the dye, checks the heights on the beads, says when `σ_z` is the
+  matches the bead images to the dye, finds the height of focus, checks the heights on the beads, says when `σ_z` is the
   scatter, and shows the spline fit, which needs no matching.
 
 ### Removed

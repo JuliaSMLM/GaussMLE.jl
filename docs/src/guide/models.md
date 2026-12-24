@@ -433,7 +433,7 @@ is the inverse Fisher matrix over both images, so it reflects all the informatio
 carry together: on simulated pairs of an astigmatic PSF with the second image focused
 0.15 µm deeper, the joint fit's x uncertainty was below either image's alone, and fits
 scatter at their CRLB. The p-value is the Pearson statistic over both images' pixels,
-`2 * box^2 - 6` degrees of freedom. On simulated 9 px pairs a joint fit took about 1.5 times
+`2 * box^2 - 6` degrees of freedom (one more for each parameter held fixed). On simulated 9 px pairs a joint fit took about 1.5 times
 as long as a `SplinePSFModel` fit of one image on the CPU (16 threads). On an NVIDIA RTX
 4090 it took about twice as long in batches of 100,000 pairs or more, and close to the same
 time in batches of 10,000, where the fixed cost of a GPU call dominates both.
