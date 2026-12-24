@@ -431,6 +431,9 @@ _fit_pixels(box_size::Int, ::JointSplinePSFModel) = 2 * box_size * box_size
 
 _photon_background_indices(::JointSplinePSFModel) = (4, 5, 6)
 
+_parameter_names(::JointSplinePSFModel) =
+    ("x", "y", "z", "photons", "background of image 1", "background of image 2")
+
 _resolve_constraints(
     constraints::ParameterConstraints{6}, model::JointSplinePSFModel, box_size
 ) = _z_range_constraints(constraints, model)

@@ -88,6 +88,38 @@ _width_indices(::PSFModel) = ()
 _width_indices(::GaussianXYNBS) = (5,)
 _width_indices(::GaussianXYNBSXSY) = (5, 6)
 
+# A model's parameters by name, for messages about their bounds; a custom model's are numbered.
+_parameter_names(model::PSFModel) = ntuple(k -> "parameter $k", length(model))
+_parameter_names(::GaussianXYNB) = ("x", "y", "photons", "background")
+_parameter_names(::GaussianXYNBS) = ("x", "y", "photons", "background", "width")
+_parameter_names(::GaussianXYNBSXSY) =
+    ("x", "y", "photons", "background", "width in x", "width in y")
+_parameter_names(::AstigmaticXYZNB) = ("x", "y", "z", "photons", "background")
+
+# Bounds in reverse order, or NaN, leave a parameter no value to take, and a step limit that
+# is not positive leaves it no step. The fits then end unconverged: with infinite
+# uncertainties when a position or width is concerned, but with finite ones for the photons,
+# the background or a step limit. A parameter held fixed takes no step, so its step limit
+# does not matter.
+function _validate_bounds(constraints::ParameterConstraints, psf_model::PSFModel)
+    for (k, name) in enumerate(_parameter_names(psf_model))
+        lo, hi, step = constraints.lower[k], constraints.upper[k], constraints.max_step[k]
+        lo <= hi || throw(
+            ArgumentError(
+                "the lower bound of $name must not be above its upper bound, " *
+                    "got lower = $lo and upper = $hi"
+            )
+        )
+        lo == hi || step > 0 || throw(
+            ArgumentError(
+                "the step limit of $name must be positive, got $step " *
+                    "(equal lower and upper bounds hold a parameter fixed)"
+            )
+        )
+    end
+    return nothing
+end
+
 # The fit takes the log of each pixel's expected count plus read-noise variance, which a
 # negative photon count or background can make negative, so lower bounds below zero (or
 # NaN) are refused before the kernel runs.
@@ -100,6 +132,7 @@ function _validate_constraints(
                 "($(nameof(typeof(psf_model))))"
         )
     )
+    _validate_bounds(constraints, psf_model)
     for (n, k) in enumerate(_photon_background_indices(psf_model))
         name = n == 1 ? "photon" : "background"
         lo = constraints.lower[k]
