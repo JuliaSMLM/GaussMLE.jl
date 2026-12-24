@@ -88,6 +88,17 @@ end
     return model, dudt
 end
 
+# One width in microns on pixels that are not square: the model with two widths, whose
+# derivative by the common width is the sum over both axes
+@inline function compute_pixel_derivatives(i, j, θ::Params{4}, psf::GaussianXYNBRect)
+    model, d = compute_pixel_derivatives(i, j, _with_xy_widths(psf, θ), GaussianXYNBSXSY())
+    return model, @SVector [d[1], d[2], d[3], d[4]]
+end
+@inline function compute_pixel_derivatives(i, j, θ::Params{5}, psf::GaussianXYNBSRect)
+    model, d = compute_pixel_derivatives(i, j, _with_xy_widths(psf, θ), GaussianXYNBSXSY())
+    return model, @SVector [d[1], d[2], d[3], d[4], d[5] + psf.ratio * d[6]]
+end
+
 # Square root of an astigmatic width polynomial alpha(z). Its cubic and quartic terms can take
 # it below zero away from the calibrated range (a negative B does), where the model has no
 # width: NaN there, so that the objective is not finite and the fit rejects the trial. The

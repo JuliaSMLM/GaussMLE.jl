@@ -46,6 +46,11 @@ uncertainties and p-values of every model change.
 - A fit whose x, y, z or fitted width ends on a bound, or whose Fisher matrix is singular to
   working precision, reports infinite uncertainties and zero covariances. A width stopped at
   its limit of 5 pixels (or 0.3) came back as an ordinary result with a small uncertainty.
+- With a parameter held fixed (equal lower and upper bounds), the reported uncertainties of
+  the others are smaller, because the fixed value now counts as known: that of the photons was
+  12 to 15 % larger than their scatter in simulations with the width or the background fixed.
+  The fixed parameter reports an uncertainty of 0, and the p-value no longer counts it as
+  fitted.
 - The CRLB is the inverse of the Jacobi-scaled Fisher matrix with no absolute regularizer
   (which made the photon CRLB too small for bright emitters).
 - `fit(::Array)` reports each emitter's x and y within its own ROI (microns from the ROI's
@@ -151,7 +156,11 @@ uncertainties and p-values of every model change.
   `true_params` may have any real element type; Float64 threw for `GaussianXYNB` and
   `AstigmaticXYZNB`. A ROI larger than the sensor is refused in every mode; `:grid` gave
   unset corners.
-
+- On a camera whose pixels are not square, the fits and `generate_roi_batch` convert a width
+  with the pixel size of its own axis. The x pixel size served both axes: on pixels of 0.1313
+  x 0.1258 µm the z of `AstigmaticXYZNB` was up to 29 nm off, and the width of `GaussianXYNBS`
+  was wrong. A custom model that converts its widths for square pixels only is refused on
+  such a camera with an `ArgumentError`.
 - Documentation: the bead calibration of `AstigmaticXYZNB` was three lines without code, and
   followed as written it put dye spots up to 59 nm too close to focus in simulations, because
   the Gaussian widths of a real spot depend on its background per photon. The 3D page now

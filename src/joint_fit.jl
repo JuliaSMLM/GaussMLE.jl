@@ -8,6 +8,7 @@ _joint_only() = throw(
     )
 )
 to_pixel_units(::JointSplinePSFModel, args...) = _joint_only()
+to_pixel_units(::JointSplinePSFModel, ::Real, ::Real) = _joint_only()
 _model_for_camera(::JointSplinePSFModel, camera) = _joint_only()
 _array_fit_pixel_size(::JointSplinePSFModel) = _joint_only()
 
@@ -143,7 +144,7 @@ function fit(batches::Tuple{ROIBatch, ROIBatch}, fitter::GaussMLEConfig)
     )
 
     # Pearson statistic over both images' pixels
-    pvalues = _gof_pvalues(chi2, 2 * box_size^2 - n_params)
+    pvalues = _gof_pvalues(chi2, 2 * box_size^2 - _n_fitted(fitter.constraints, n_params))
     loc_result = create_localization_result(
         results, uncertainties, covariances, pvalues, batch1, model
     )

@@ -265,6 +265,10 @@ function estimate_batch_memory(
         statistics_bytes + corners_bytes + converged_bytes + map_bytes
 end
 
+# Number of parameters a fit estimates: one the caller holds fixed (equal bounds) is known.
+_n_fitted(::Nothing, n_params::Integer) = n_params
+_n_fitted(c::ParameterConstraints, ::Integer) = count(c.lower .!= c.upper)
+
 # Goodness-of-fit p-values from the Pearson statistic `chi2` = sum (d - mu)^2 / variance
 # over a fit's pixels, against chi-squared with `df` degrees of freedom. `ccdf` keeps the
 # upper tail exact where `1 - cdf` rounds to zero in Float32. An empty batch can have boxes of
@@ -924,8 +928,8 @@ function fit(
         fitter; converged
     )
 
-    # Goodness-of-fit p-values: Pearson statistic against χ²(df), df = n_pixels - n_params
-    pvalues = _gof_pvalues(chi2, box_size^2 - n_params)
+    # Goodness-of-fit p-values: Pearson statistic against χ²(df), df = n_pixels - n_fitted
+    pvalues = _gof_pvalues(chi2, box_size^2 - _n_fitted(fitter.constraints, n_params))
 
     # Minimal ROIBatch for the SMLD conversion, every ROI at corner (1, 1): emitter x, y
     # are positions within the ROI. (Tiled corners put ROI k at x of (k - 1) boxes, where
@@ -998,8 +1002,13 @@ function fit(roi::AbstractMatrix{T}, fitter::GaussMLEConfig) where {T}
 end
 
 # Models can specialize camera conversion without changing the ROIBatch fit methods.
+# Sizes within 1e-4 of each other are square pixels: the difference is the rounding of a
+# camera's Float32 pixel edges, and such a width error is far below any fit's precision.
 function _model_for_camera(model::PSFModel, camera)
-    return to_pixel_units(model, get_pixel_sizes(camera)[1])
+    pixel_size_x, pixel_size_y = get_pixel_sizes(camera)
+    isapprox(pixel_size_x, pixel_size_y; rtol = 1.0e-4) &&
+        return to_pixel_units(model, pixel_size_x)
+    return to_pixel_units(model, pixel_size_x, pixel_size_y)
 end
 
 # Fit method for ROIBatch - returns (BasicSMLD, GaussMLEFitInfo) with real camera
@@ -1041,8 +1050,8 @@ function fit(
         fitter; converged
     )
 
-    # Goodness-of-fit p-values: Pearson statistic against χ²(df), df = n_pixels - n_params
-    pvalues = _gof_pvalues(chi2, box_size^2 - n_params)
+    # Goodness-of-fit p-values: Pearson statistic against χ²(df), df = n_pixels - n_fitted
+    pvalues = _gof_pvalues(chi2, box_size^2 - _n_fitted(fitter.constraints, n_params))
 
     # Use real ROIBatch for coordinate conversion (preserves corners!)
     loc_result = create_localization_result(
@@ -1111,8 +1120,8 @@ function fit(
         fitter; converged
     )
 
-    # Goodness-of-fit p-values: Pearson statistic against χ²(df), df = n_pixels - n_params
-    pvalues = _gof_pvalues(chi2, box_size^2 - n_params)
+    # Goodness-of-fit p-values: Pearson statistic against χ²(df), df = n_pixels - n_fitted
+    pvalues = _gof_pvalues(chi2, box_size^2 - _n_fitted(fitter.constraints, n_params))
 
     # Use original ROIBatch for coordinate conversion (preserves corners and original
     # camera!)

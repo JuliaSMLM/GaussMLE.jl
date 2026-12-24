@@ -136,12 +136,16 @@ end
 end
 
 # Model-specific initialization
-@inline function simple_initialize(roi, box_size::Int, ::GaussianXYNB{T}) where {T}
+@inline function simple_initialize(
+        roi, box_size::Int, ::Union{GaussianXYNB{T}, GaussianXYNBRect{T}}
+    ) where {T}
     (x, y, photons, bg) = simple_initialize_common(roi, box_size, T)
     return SVector{4, T}(x, y, photons, bg)
 end
 
-@inline function simple_initialize(roi, box_size::Int, ::GaussianXYNBS{T}) where {T}
+@inline function simple_initialize(
+        roi, box_size::Int, ::Union{GaussianXYNBS{T}, GaussianXYNBSRect{T}}
+    ) where {T}
     (x, y, photons, bg) = simple_initialize_common(roi, box_size, T)
     return SVector{5, T}(x, y, photons, bg, T(1.3))
 end
@@ -643,14 +647,16 @@ end
 
     # Invert the Fisher matrix for uncertainties (CRLB); a matrix singular to working
     # precision, or a parameter with no Fisher information, gives infinite uncertainties
-    # and zero covariances.
-    ok, H_inv = _invert_fisher(H, _fit_pixels(box_size, psf_model))
+    # and zero covariances. A parameter the caller holds fixed (equal bounds) is known, not
+    # estimated: the bound is that of the others alone, and its own uncertainty is 0.
+    fixed = constraints.lower .== constraints.upper
+    ok, H_inv = _invert_fisher(_hold_rows(H, fixed), _fit_pixels(box_size, psf_model))
     # Off-diagonal: covariances[1,idx] = σ_xy (all models), covariances[2,idx] = σ_xz and
     # covariances[3,idx] = σ_yz (3D only, zero otherwise)
     has_z = _has_axial_position(typeof(psf_model))
     @inbounds for k in 1:N
         results[k, idx] = θ[k]
-        uncertainties[k, idx] = ok ? sqrt(H_inv[k, k]) : T(Inf)
+        uncertainties[k, idx] = !ok ? T(Inf) : fixed[k] ? zero(T) : sqrt(H_inv[k, k])
     end
     @inbounds covariances[1, idx] = ok ? H_inv[1, 2] : zero(T)
     @inbounds covariances[2, idx] = ok && has_z ? H_inv[1, 3] : zero(T)

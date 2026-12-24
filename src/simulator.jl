@@ -4,8 +4,10 @@ Generates ROIBatch with appropriate noise models based on camera type
 """
 
 # PSF-specific default parameters, x and y at `center` (pixels)
-get_default_params(::GaussianXYNB, center) = Float32[center, center, 1000.0, 10.0]
-get_default_params(::GaussianXYNBS, center) = Float32[center, center, 1000.0, 10.0, 1.3]
+get_default_params(::Union{GaussianXYNB, GaussianXYNBRect}, center) =
+    Float32[center, center, 1000.0, 10.0]
+get_default_params(::Union{GaussianXYNBS, GaussianXYNBSRect}, center) =
+    Float32[center, center, 1000.0, 10.0, 1.3]
 get_default_params(::GaussianXYNBSXSY, center) =
     Float32[center, center, 1000.0, 10.0, 1.3, 1.3]
 get_default_params(::AstigmaticXYZNB, center) = Float32[center, center, 0.0, 1000.0, 10.0]
@@ -27,9 +29,9 @@ Supports `GaussianXYNB`, `GaussianXYNBS`, `GaussianXYNBSXSY`, and `AstigmaticXYZ
 - `roi_size::Int = 11`: Size of each ROI (square)
 - `true_params::Union{Nothing, Matrix} = nothing`: An `n_params × n_rois` matrix in model
   parameter order (any real element type), or use PSF defaults, centered in the ROI. x/y are
-  ROI-local pixels (centers at integers), fitted widths are pixels, and astigmatic z is
-  microns. Signal and background use photons before sCMOS quantum efficiency is applied;
-  background is per pixel
+  ROI-local pixels (centers at integers), fitted widths are pixels (x pixels for the one
+  width of `GaussianXYNBS`), and astigmatic z is microns. Signal and background use photons
+  before sCMOS quantum efficiency is applied; background is per pixel
 - `corners::Union{Nothing, Matrix{Int32}} = nothing`: ROI corners or auto-generate
 - `frame_indices::Union{Nothing, Vector{Int32}} = nothing`: Frame indices or all frame 1
 - `xy_variation::Float32 = 1.0`: Position variation (±pixels) when using defaults
@@ -60,7 +62,7 @@ function generate_roi_batch(
     !isnothing(seed) && Random.seed!(seed)
 
     # Convert PSF from microns to pixels for simulation
-    psf_pixels = to_pixel_units(psf_model, get_pixel_sizes(camera)[1])
+    psf_pixels = _model_for_camera(psf_model, camera)
 
     # Generate or validate parameters
     if isnothing(true_params)
@@ -374,6 +376,10 @@ function _evaluate_psf_pixel(::GaussianXYNBSXSY, i::Int, j::Int, params::Abstrac
     psf_y = integral_gaussian_1d(i, y, σy)
     return bg + photons * psf_x * psf_y
 end
+
+_evaluate_psf_pixel(
+    psf::Union{GaussianXYNBRect, GaussianXYNBSRect}, i::Int, j::Int, params::AbstractVector
+) = evaluate_psf(psf, i, j, Params{length(psf)}(params))
 
 function _evaluate_psf_pixel(psf::AstigmaticXYZNB, i::Int, j::Int, params::AbstractVector)
     x, y, z, photons, bg = params

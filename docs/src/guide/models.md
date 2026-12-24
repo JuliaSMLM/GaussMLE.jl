@@ -177,7 +177,7 @@ Any callable `(x, y, z)` in microns works as well, without MicroscopePSFs:
 `SplinePSFModel(f; pixel_size, z_range)`. `pixel_size` accepts a `Real` for square pixels
 or an `(x, y)` tuple for rectangular pixels, for example `(0.1313, 0.1258)` in microns.
 The model stores both sizes as a Float32 tuple, and `fit(::ROIBatch)` rescales each axis
-to the camera's own spacing. This rectangular-pixel support is specific to `SplinePSFModel`.
+to the camera's own spacing.
 
 `lateral_range` must cover the half-diagonal of the ROI,
 `sqrt((box * pixel_size_x / 2)^2 + (box * pixel_size_y / 2)^2)`. The table ends at
@@ -454,6 +454,10 @@ arrays that Adapt moves to the device, and drop host-only fields (a callable, a 
 in `adapt_structure`, as `SplinePSFModel` does with its point PSF. `simple_initialize` must
 return an `SVector`, as `SplinePSFModel`'s does, not an `MVector`. Otherwise the fit fails
 with a `GPUCompiler.KernelError` ("passing non-bitstype argument").
+
+`GaussMLE.to_pixel_units(psf, pixel_size)` returns the model with its widths in pixels. For a
+camera whose pixels are not square, define `GaussMLE.to_pixel_units(psf, pixel_size_x,
+pixel_size_y)` as well; without it such a camera is refused.
 
 Three optional methods give the roles of a model's parameters. All are internal names, and
 without them a model is treated as 2D, its bounds are not checked and a width bound is not
