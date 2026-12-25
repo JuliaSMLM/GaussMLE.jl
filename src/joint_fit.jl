@@ -33,12 +33,7 @@ function _joint_view_data(batch::ROIBatch, view::Int)
     box = size(data, 1)
     camera = batch.camera
     if camera isa SMLMData.SCMOSCamera
-        all(g -> isfinite(g) && g > zero(g), camera.gain) || throw(
-            ArgumentError(
-                "view $view: the camera gain must be finite and positive (e-/ADU) at " *
-                    "every pixel"
-            )
-        )
+        _validate_gain(camera, "view $view: ")
         variance_map = extract_variance_map(camera, Float32)
         electrons = to_electrons(data, camera, batch.x_corners, batch.y_corners)
         counts = convert(Array{Float32, 3}, electrons)
@@ -137,10 +132,6 @@ function fit(batches::Tuple{ROIBatch, ROIBatch}, fitter::GaussMLEConfig)
         results, uncertainties, covariances, chi2,
         data, psf_pixels, scmos1, variance_maps, x_corners, y_corners,
         fitter; converged
-    )
-
-    _mark_uncovered_fits!(
-        uncertainties, covariances, results, psf_pixels, x_corners, y_corners, box_size
     )
 
     # Pearson statistic over both images' pixels

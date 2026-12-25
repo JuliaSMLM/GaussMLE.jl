@@ -172,8 +172,8 @@ end
 # size, per axis; with X2 = A X1 + t in microns, c2 = P2^-1 A P1 c1 + P2^-1 (A e1 + t - e2)
 # - P2^-1 A P1 / 2 + 1/2, P the diagonal pixel sizes.
 function _model_for_cameras(model::JointSplinePSFModel{T}, camera1, camera2) where {T}
-    _, p1 = _uniform_pixel_grid(camera1, 1)
-    _, p2 = _uniform_pixel_grid(camera2, 2)
+    _, p1 = _uniform_pixel_grid(camera1, "view 1's camera")
+    _, p2 = _uniform_pixel_grid(camera2, "view 2's camera")
     v1 = to_pixel_units(model.views[1], p1[1], p1[2])
     v2 = to_pixel_units(model.views[2], p2[1], p2[2])
     A_px, t_px = _pixel_registration(model, camera1, camera2)
@@ -187,8 +187,8 @@ end
 # View 2's registration in camera pixels, in Float64: (A_px, t_px) with view-2 pixel centre
 # = A_px * reference pixel centre + t_px (1-based).
 function _pixel_registration(model::JointSplinePSFModel, camera1, camera2)
-    e1, p1 = _uniform_pixel_grid(camera1, 1)
-    e2, p2 = _uniform_pixel_grid(camera2, 2)
+    e1, p1 = _uniform_pixel_grid(camera1, "view 1's camera")
+    e2, p2 = _uniform_pixel_grid(camera2, "view 2's camera")
     A = model.registration[:, SVector(1, 2)]
     t = model.registration[:, 3]
     A_px = (A .* p1') ./ p2
@@ -197,25 +197,25 @@ function _pixel_registration(model::JointSplinePSFModel, camera1, camera2)
     return A_px, t_px
 end
 
-# A camera's first pixel edge and pixel size per axis (x, y), in Float64. The joint fit
-# places every pixel of both cameras at edge + (index - 1/2) * pixel size, so edges that
-# are not evenly spaced (to 1 % of a pixel anywhere on the sensor, plus the precision of
-# the stored edges) are refused: the
-# registration would be applied at the wrong camera positions.
-function _uniform_pixel_grid(camera, view::Int)
+# A camera's first pixel edge and pixel size per axis (x, y), in Float64; `what` names the
+# camera in messages. Every fit places a pixel at edge + (index - 1/2) * pixel size, so edges
+# that are not evenly spaced (to 1 % of a pixel anywhere on the sensor, plus the precision of
+# the stored edges) are refused: positions would be off by the widths' differences, and a
+# joint fit would apply its registration at the wrong camera positions.
+function _uniform_pixel_grid(camera, what::AbstractString = "the camera")
     axis(edges, size, name) = begin
         e, p = Float64(first(edges)), Float64(size)
         (isfinite(e) && isfinite(p) && p > 0) || throw(
-            ArgumentError("view $view's camera has no positive finite $name pixel size")
+            ArgumentError("$what has no positive finite $name pixel size")
         )
         # an edge is stored to the precision of its type at its magnitude
         tol = 0.01 * p + Float64(eps(float(max(abs(first(edges)), abs(last(edges))))))
         for (k, edge) in enumerate(edges)
             abs(Float64(edge) - (e + (k - 1) * p)) <= tol || throw(
                 ArgumentError(
-                    "view $view's camera has unevenly spaced $name pixel edges: edge " *
+                    "$what has unevenly spaced $name pixel edges: edge " *
                         "$k is at $edge um, and evenly spaced pixels of $p um put it " *
-                        "at $(e + (k - 1) * p) um; a joint fit needs evenly spaced pixels"
+                        "at $(e + (k - 1) * p) um; a fit needs evenly spaced pixels"
                 )
             )
         end
@@ -355,18 +355,6 @@ function _validate_pair_geometry(model::JointSplinePSFModel, batch1::ROIBatch, b
             "$(round(1.5 * tol[2]; digits = 2)) px in y from the centre of ROI 2. " * advice
     end
     return offsets
-end
-
-# Whether `view`'s table reaches every pixel of a box x box ROI for an emitter at ROI
-# position (x, y), by the kernel's own test: `_spline_value_derivatives` returns zero where
-# abs((pixel - position) * pixel size) exceeds the table's lateral radius on an axis.
-function _view_covers(view::SplinePSFModel{T}, x::T, y::T, box::Int) where {T}
-    rx, ry = view.pixel_psf.lateral_radius
-    px, py = view.pixel_size
-    return !(
-        abs((1 - x) * px) > rx || abs((box - x) * px) > rx ||
-            abs((1 - y) * py) > ry || abs((box - y) * py) > ry
-    )
 end
 
 # A fit whose emitter, in an image that receives light, ends so far from its ROI's centre

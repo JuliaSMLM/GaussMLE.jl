@@ -25,13 +25,15 @@ Supports `GaussianXYNB`, `GaussianXYNBS`, `GaussianXYNBSXSY`, and `AstigmaticXYZ
 - `psf_model::PSFModel`: PSF model determining parameter structure
 
 # Keywords
-- `n_rois::Int = 100`: Number of ROIs to generate
+- `n_rois = nothing`: Number of ROIs to generate: 100 by default, or one per column of
+  `true_params`; a number that differs from the columns throws an `ArgumentError`
 - `roi_size::Int = 11`: Size of each ROI (square)
 - `true_params::Union{Nothing, Matrix} = nothing`: An `n_params × n_rois` matrix in model
   parameter order (any real element type), or use PSF defaults, centered in the ROI. x/y are
   ROI-local pixels (centers at integers), fitted widths are pixels (x pixels for the one
   width of `GaussianXYNBS`), and astigmatic z is microns. Signal and background use photons
-  before sCMOS quantum efficiency is applied; background is per pixel
+  before sCMOS quantum efficiency is applied; background is per pixel. Parameters that give
+  a pixel a negative or non-finite expected count throw an `ArgumentError`
 - `corners::Union{Nothing, Matrix{Int32}} = nothing`: ROI corners or auto-generate
 - `frame_indices::Union{Nothing, Vector{Int32}} = nothing`: Frame indices or all frame 1
 - `xy_variation::Float32 = 1.0`: Position variation (±pixels) when using defaults
@@ -48,7 +50,7 @@ Supports `GaussianXYNB`, `GaussianXYNBS`, `GaussianXYNBSXSY`, and `AstigmaticXYZ
 function generate_roi_batch(
         camera::SMLMData.AbstractCamera,
         psf_model::PSFModel;
-        n_rois::Int = 100,
+        n_rois::Union{Nothing, Integer} = nothing,
         roi_size::Int = 11,
         true_params::Union{Nothing, Matrix} = nothing,
         corners::Union{Nothing, Matrix{Int32}} = nothing,
@@ -66,14 +68,18 @@ function generate_roi_batch(
 
     # Generate or validate parameters
     if isnothing(true_params)
+        n_rois = Int(something(n_rois, 100))
         true_params = _generate_default_params(
             psf_pixels, n_rois, xy_variation, roi_size
         )
     else
-        actual_n_rois = size(true_params, 2)
-        if actual_n_rois != n_rois
-            n_rois = actual_n_rois  # Use actual count from params
-        end
+        something(n_rois, size(true_params, 2)) == size(true_params, 2) || throw(
+            ArgumentError(
+                "n_rois = $n_rois, but true_params has $(size(true_params, 2)) columns, " *
+                    "one per ROI"
+            )
+        )
+        n_rois = size(true_params, 2)
     end
     # The PSF functions take parameters of the model's own number type
     true_params = _model_eltype(psf_pixels).(true_params)
@@ -291,6 +297,18 @@ function _generate_roi_data(
     return data
 end
 
+# Poisson counts of mean `expected`. A mean that is negative or not finite comes from
+# parameters no spot has, and is refused: as a count of 0 it would look like a dark pixel.
+function _poisson_counts(expected::Real, params)
+    isfinite(expected) && expected >= 0 || throw(
+        ArgumentError(
+            "a pixel's expected count is $expected with the parameters $(collect(params)); " *
+                "it must be finite and at least 0"
+        )
+    )
+    return rand(Poisson(expected))
+end
+
 """
 Generate single ROI with IdealCamera (Poisson noise only)
 """
@@ -305,12 +323,7 @@ function _generate_single_roi!(
     for j in 1:roi_size, i in 1:roi_size
         expected = _evaluate_psf_pixel(psf_model, i, j, params)
 
-        # Poisson noise
-        if expected > 0
-            roi[i, j] = rand(Poisson(expected))
-        else
-            roi[i, j] = 0
-        end
+        roi[i, j] = _poisson_counts(expected, params)
     end
     return
 end
@@ -337,8 +350,7 @@ function _generate_single_roi!(
         cam_j = j + x_corner - 1
         qe = camera.qe isa Number ? camera.qe : camera.qe[cam_i, cam_j]
         expected_electrons = expected_photons * qe
-        signal_electrons = expected_electrons > 0 ?
-            Float32(rand(Poisson(expected_electrons))) : 0.0f0
+        signal_electrons = Float32(_poisson_counts(expected_electrons, params))
 
         # Add readout noise (Gaussian, in electrons)
         readnoise = camera.readnoise isa Number ? camera.readnoise :

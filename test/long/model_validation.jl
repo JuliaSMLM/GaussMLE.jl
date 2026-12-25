@@ -275,8 +275,8 @@ Tests that fitted values and uncertainties match expectations within tolerance
         photon_errors = coords.photons .- expected_electrons
         photon_bias = mean(photon_errors)
         photon_empirical_std = std(photon_errors)
-        photon_mean_crlb = mean([e.σ_photons for e in smld.emitters])
-        photon_std_ratio = photon_empirical_std / photon_mean_crlb
+        photon_rms_crlb = sqrt(mean(abs2, [e.σ_photons for e in smld.emitters]))
+        photon_std_ratio = photon_empirical_std / photon_rms_crlb
 
         # Check bias is within tolerance (comparing to detected electrons)
         @test abs(photon_bias) < 50.0f0  # Electron count bias tolerance
@@ -285,7 +285,7 @@ Tests that fitted values and uncertainties match expectations within tolerance
         @test abs(1.0f0 - photon_std_ratio) < 0.3f0  # 30% tolerance for std/CRLB
 
         # Verify uncertainties are larger than IdealCamera would give (due to readout noise)
-        @test photon_mean_crlb > 30.0f0  # Should be noticeably larger due to readnoise
+        @test photon_rms_crlb > 30.0f0  # Should be noticeably larger due to readnoise
     end
 
     @testset "Edge Cases" begin

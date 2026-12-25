@@ -221,4 +221,67 @@ end
         @test smld.emitters[2].σ_x == Inf32  # centered at x = 5, held at the upper bound 3
         @test isfinite(smld.emitters[2].x)
     end
+
+    @testset "a fit that found no photons reports Inf" begin
+        # An empty ROI ends on the lower bound of 1 photon, at the center of the box. It came
+        # back as a spot with an uncertainty of 178 nm and a p-value of 1.
+        spline = SplinePSFModel(
+            (x, y, z) -> exp(-(x^2 + y^2) / (2 * (0.13 + 0.05z)^2)) / (0.13 + 0.05z)^2;
+            pixel_size = 0.1, z_range = (-0.4, 0.4)
+        )
+        astig = AstigmaticXYZNB{Float32}(0.13, 0.13, 0.05, -0.05, 0.01, -0.01, 0.2, 0.4)
+        empty = zeros(Float32, 11, 11, 1)
+        for model in (GaussianXYNB(0.13f0), GaussianXYNBS(), GaussianXYNBSXSY(), astig, spline)
+            smld, _ = fit(empty, GaussMLEConfig(; psf_model = model, backend = :cpu))
+            e = only(smld.emitters)
+            @test e.photons == 1
+            @test (e.σ_x, e.σ_y, e.σ_photons, e.σ_bg) == ntuple(_ -> Inf32, 4)
+        end
+        # A photon count the caller holds fixed is not a bound hit
+        c = GaussMLE.default_constraints(GaussianXYNB(0.13f0), 11)
+        known = typeof(c)(
+            Base.setindex(c.lower, 500.0f0, 3), Base.setindex(c.upper, 500.0f0, 3), c.max_step
+        )
+        batch = generate_roi_batch(
+            IdealCamera(32, 32, 0.1f0), GaussianXYNB(0.13f0);
+            true_params = [6; 6; 500; 5;;], seed = 1
+        )
+        smld, _ = fit(batch; backend = :cpu, constraints = known)
+        @test isfinite(only(smld.emitters).σ_x) && only(smld.emitters).σ_photons == 0
+    end
+
+    @testset "a spline fit whose table does not reach its whole ROI reports Inf" begin
+        # A PSF 0.5 um wide, its table 1.125 um to each side: for an emitter 1.5 pixels from the
+        # left of an 11-pixel box the last column is beyond it. The fit took the PSF for 0
+        # there and put the emitter 30 nm off, with an uncertainty of 26 nm.
+        width = 0.5
+        psf(x, y, z) = exp(-(x^2 + y^2) / (2 * width^2)) / (2π * width^2)
+        model = SplinePSFModel(
+            psf; pixel_size = 0.125, z_range = (-0.5, 0.5), lateral_range = 1.0
+        )
+        full = SplinePSFModel(
+            psf; pixel_size = 0.125, z_range = (-0.5, 0.5), lateral_range = 11 * 0.125
+        )
+        pixel_model = GaussMLE.to_pixel_units(GaussianXYNB(Float32(width)), 0.125f0)
+        c = GaussMLE.default_constraints(model, 11)
+        in_focus = typeof(c)(
+            Base.setindex(c.lower, 0.0f0, 3), Base.setindex(c.upper, 0.0f0, 3), c.max_step
+        )
+        mu(x) = Float32[
+            GaussMLE.evaluate_psf(pixel_model, i, j, GaussMLE.Params{4}(x, 6, 5000, 5))
+                for i in 1:11, j in 1:11
+        ]
+        rois = cat(mu(1.5f0), mu(6.0f0); dims = 3)
+        spline_fit(m) = first(
+            fit(rois, GaussMLEConfig(; psf_model = m, backend = :cpu, constraints = in_focus))
+        ).emitters
+        edge, center = spline_fit(model)
+        @test edge.σ_x == edge.σ_photons == Inf32 && edge.σ_xy == 0
+        @test isfinite(center.σ_x)
+        @test center.x ≈ 5.5 * 0.125 atol = 1.0e-3
+        # A lateral range of the box's side reaches every position the default bounds allow
+        edge, _ = spline_fit(full)
+        @test isfinite(edge.σ_x)
+        @test edge.x ≈ 0.125 atol = 1.0e-3
+    end
 end

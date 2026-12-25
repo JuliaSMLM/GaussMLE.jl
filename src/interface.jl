@@ -40,7 +40,7 @@ function _validate_roi_corners(
     return nothing
 end
 
-function validate_fit_input(data::AbstractArray{T, 3}, camera = nothing) where {T}
+function validate_fit_input(data::AbstractArray{T, 3}) where {T}
     # Check for empty data
     if isempty(data)
         throw(ArgumentError("Input data array is empty"))
@@ -63,17 +63,60 @@ function validate_fit_input(data::AbstractArray{T, 3}, camera = nothing) where {
         throw(ArgumentError("Input data contains NaN or Inf values"))
     end
 
-    # Check for negative values (only warn for IdealCamera - sCMOS can have negative after
-    # preprocessing)
-    if any(<(0), data)
-        if camera isa IdealCamera || camera isa SMLMData.IdealCamera
-            @warn "Input data contains negative values, which may indicate preprocessing \
-                issues"
-        end
-        # For sCMOS: negative values are expected after offset subtraction
-    end
-
     return true
+end
+
+# Poisson counts cannot be negative. They are after a background was subtracted, whose noise
+# stays in the data, or with read noise. A fit that knows of neither states uncertainties that
+# are too small and p-values that are too low. The data with the subtracted background b as a
+# variance map have the right likelihood, (d + b) log(mu + b) - (mu + b), that of the counts
+# before the subtraction.
+function _warn_negative_counts(data::AbstractArray)
+    any(<(0), data) || return nothing
+    @warn "The data hold negative counts, which the Poisson noise of an IdealCamera cannot \
+        give: a background was subtracted, or the camera has read noise. The fit does not know \
+        of that noise, so its uncertainties are too small and its p-values too low. Fit the \
+        counts without the subtraction, and give read noise with an SCMOSCamera. If only \
+        subtracted data are left, give the subtracted background b (photoelectrons per pixel) \
+        as noise: `variance_map = fill(b, box, box)` for an array, an SCMOSCamera of read noise \
+        sqrt(b), offset 0 and gain 1 for a ROIBatch."
+    return nothing
+end
+
+const _DEAD_PIXEL_ADVICE = "Give a dead or uncalibrated pixel a gain of 1 and a large read \
+    noise, such as 1e4 e-, and the fit gives it no weight"
+
+# The gain must be finite and positive at every pixel (the two-image fit), or, for one number,
+# at all: `(counts - offset) * 0` is 0 electrons whatever the pixel recorded, and the fit would
+# take it as a dark pixel measured to the read noise.
+function _validate_gain(camera, what::AbstractString = "")
+    k = findfirst(g -> !(isfinite(g) && g > zero(g)), camera.gain)
+    k === nothing && return nothing
+    at = camera.gain isa Real ? "" : " at pixel (row, column) = $(Tuple(k))"
+    throw(
+        ArgumentError(
+            what * "the camera gain must be finite and positive (e-/ADU) at every pixel, got " *
+                "$(camera.gain[k])$at. $_DEAD_PIXEL_ADVICE"
+        )
+    )
+end
+
+# A pixel of a gain map that is not finite and positive has no count in electrons
+# (`to_electrons` gives NaN), so the ROIs that cover it have no fit: p = 0 and infinite
+# uncertainties. The other ROIs are not affected. This says how many are lost, and what keeps
+# them.
+function _warn_unusable_gain(batch::ROIBatch)
+    gain = batch.camera.gain
+    good(g) = isfinite(g) && g > zero(g)
+    all(good, gain) && return nothing
+    reach = size(batch.data, 1) - 1
+    n = count(zip(batch.x_corners, batch.y_corners)) do (x, y)
+        !all(good, view(gain, y:(y + reach), x:(x + reach)))
+    end
+    n == 0 && return nothing
+    @warn "$n of $(length(batch.x_corners)) ROIs cover a pixel whose camera gain is not finite \
+        and positive: they get a p-value of 0 and infinite uncertainties. $_DEAD_PIXEL_ADVICE."
+    return nothing
 end
 
 # Helper to extract variance map from SMLMData.SCMOSCamera
@@ -326,9 +369,10 @@ function _cleanup_after_failure(vendor, dev_idx, context_active::Bool)
 end
 
 # A fit whose x or y (and z, for a model with an axial position) ended exactly on a bound
-# of `constraints` did not localize an emitter inside the allowed region, and one whose
-# fitted width did has the shape of the bound, not of the spot: its Fisher matrix describes
-# neither. Its uncertainties become `Inf` and its covariances zero, the convention of a
+# of `constraints` did not localize an emitter inside the allowed region, one whose photon
+# count did found no emitter (an empty ROI ends on the lower bound of 1 photon, at the box's
+# center and with a p-value of 1), and one whose fitted width did has the shape of the bound,
+# not of the spot: its Fisher matrix describes none of them. Its uncertainties become `Inf` and its covariances zero, the convention of a
 # failed inversion; fitted parameters and chi2 stay. The clamp returns the bound itself, so
 # equality is exact. A parameter the caller holds fixed (equal bounds) is skipped.
 function _mark_pinned_fits!(
@@ -336,7 +380,8 @@ function _mark_pinned_fits!(
         results::Matrix{Float32}, constraints::ParameterConstraints, psf_model::PSFModel
     )
     position = _has_axial_position(typeof(psf_model)) ? (1, 2, 3) : (1, 2)
-    checked = (position..., _width_indices(psf_model)...)
+    photons = _photon_background_indices(psf_model)[1:min(end, 1)]
+    checked = (position..., photons..., _width_indices(psf_model)...)
     for i in axes(results, 2)
         pinned = false
         for k in checked
@@ -353,6 +398,12 @@ function _mark_pinned_fits!(
     end
     return nothing
 end
+
+# Only a tabulated model is cut off at a distance from its emitter; the spline models
+# specialize this.
+_mark_uncovered_fits!(
+    uncertainties, covariances, results, ::PSFModel, x_corners, y_corners, box
+) = nothing
 
 # A fit without a finite Pearson statistic describes nothing: its ROI has a NaN or infinite
 # pixel, or the model has no value at its end point. Its uncertainties become `Inf`, its
@@ -487,6 +538,8 @@ function _run_mle_kernel!(
             # refused here.
             _validate_variance_values(_view_map(variance_map, v))
         end
+    else
+        _warn_negative_counts(data)
     end
     constraints = _resolve_constraints(fitter.constraints, fitter.psf_model, box_size)
     _validate_constraints(constraints, fitter.psf_model)
@@ -822,6 +875,9 @@ function _run_mle_kernel!(
     end
 
     _mark_pinned_fits!(uncertainties, covariances, results, constraints, fitter.psf_model)
+    _mark_uncovered_fits!(
+        uncertainties, covariances, results, psf_pixels, x_corners, y_corners, box_size
+    )
     _mark_unfitted!(uncertainties, covariances, chi2, converged)
     return (actual_backend, device_id, actual_batch_size, actual_n_batches)
 end
@@ -859,10 +915,13 @@ Use `ROIBatch` for real camera calibration and coordinates.
 # Returns
 - `Tuple{BasicSMLD, GaussMLEFitInfo}`: Fitted localizations and fit metadata
 
-A fit with a singular Fisher matrix, or whose x, y, z or fitted width ended exactly on a
-bound of its constraints, reports `Inf` for every uncertainty and zero covariances; its
-parameters and p-value are as fitted. A parameter held fixed (equal lower and upper bounds)
-counts as known: it reports an uncertainty of 0, and those of the others assume its value.
+A fit with a singular Fisher matrix, or whose x, y, z, photon count or fitted width ended
+exactly on a bound of its constraints (an empty ROI ends at 1 photon), reports `Inf` for every
+uncertainty and zero covariances; its parameters and p-value are as fitted. Negative counts
+without a `variance_map` give a warning: after a background was subtracted the uncertainties
+are too small, unless the subtracted background is the `variance_map`. A parameter held fixed
+(equal lower and upper bounds) counts as known: it reports an uncertainty of 0, and those of
+the others assume its value.
 
 # Examples
 ```julia
@@ -889,7 +948,7 @@ function fit(
     t0 = time_ns()
 
     # Validate input
-    validate_fit_input(data, nothing)
+    validate_fit_input(data)
 
     n_fits = size(data, 3)
     n_params = length(fitter.psf_model)
@@ -1007,6 +1066,7 @@ end
 # Sizes within 1e-4 of each other are square pixels: the difference is the rounding of a
 # camera's Float32 pixel edges, and such a width error is far below any fit's precision.
 function _model_for_camera(model::PSFModel, camera)
+    _uniform_pixel_grid(camera)  # refuses pixels that are not evenly spaced
     pixel_size_x, pixel_size_y = get_pixel_sizes(camera)
     isapprox(pixel_size_x, pixel_size_y; rtol = 1.0e-4) &&
         return to_pixel_units(model, pixel_size_x)
@@ -1082,12 +1142,14 @@ function fit(
     # Start timing
     t0 = time_ns()
 
+    roi_batch.camera.gain isa Real && _validate_gain(roi_batch.camera)
     variance_map = extract_variance_map(roi_batch.camera, Float32)
     # Checked here too, before to_electrons indexes the calibration at the corners.
     _validate_roi_corners(
         size(roi_batch.data, 1), roi_batch.x_corners, roi_batch.y_corners,
         size(variance_map)
     )
+    _warn_unusable_gain(roi_batch)
 
     # Preprocess: ADU → electrons using per-pixel calibration at ROI positions
     data_electrons = to_electrons(
@@ -1181,12 +1243,16 @@ ROI, before any kernel launch.
 # Returns
 - `Tuple{BasicSMLD, GaussMLEFitInfo}`: Fitted localizations and fit metadata
 
-A fit with a singular Fisher matrix, or whose x, y, z or fitted width ended exactly on a
-bound of its constraints, reports `Inf` for every uncertainty and zero covariances; its
-parameters and p-value are as fitted. A parameter held fixed (equal lower and upper bounds)
-counts as known: it reports an uncertainty of 0, and those of the others assume its value.
-A ROI with a NaN or infinite pixel (also from the camera's offset or gain) reports `Inf`
-uncertainties and a p-value of 0; the other ROIs are not affected. A batch without ROIs
+A fit with a singular Fisher matrix, or whose x, y, z, photon count or fitted width ended
+exactly on a bound of its constraints (an empty ROI ends at 1 photon), reports `Inf` for every
+uncertainty and zero covariances; its parameters and p-value are as fitted. Negative counts
+with an `IdealCamera` give a warning: after a background was subtracted the uncertainties are
+too small. A parameter held fixed (equal lower and upper bounds) counts as known: it reports an
+uncertainty of 0, and those of the others assume its value. A ROI with a NaN or infinite pixel
+(also from the camera's offset or gain), or that covers a pixel of zero or negative gain,
+reports `Inf` uncertainties and a p-value of 0; the other ROIs are not affected. Give a dead
+pixel a gain of 1 and a large read noise, such as 1e4 e-, and the ROIs that cover it are fitted
+from their other pixels. A camera whose pixels are not evenly spaced throws an `ArgumentError`. A batch without ROIs
 returns a `BasicSMLD` without emitters.
 
 # Examples

@@ -69,4 +69,21 @@ using Test, GaussMLE, SMLMData, Statistics
         @test size(generate_roi_batch(camera, psf; true_params = [6; 6; 1000; 10;;]).data) ==
             (11, 11, 1)
     end
+
+    @testset "parameters without an image are refused" begin
+        # They gave pixels of 0 counts, which look like a dark image
+        scmos = SCMOSCamera(128, 128, 0.1f0, 1.0f0)
+        for cam in (camera, scmos), (photons, bg) in ((NaN, 10), (Inf, 10), (1000, -5), (-1000, 1))
+            @test_throws "expected count" generate_roi_batch(
+                cam, psf; true_params = [6; 6; photons; bg;;]
+            )
+        end
+        dark = generate_roi_batch(camera, psf; true_params = [6; 6; 0; 0;;])
+        @test all(iszero, dark.data)
+        # 100 ROIs asked for, parameters for one: one came back
+        @test_throws "one per ROI" generate_roi_batch(
+            camera, psf; n_rois = 100, true_params = [6; 6; 1000; 10;;]
+        )
+        @test length(generate_roi_batch(camera, psf)) == 100
+    end
 end

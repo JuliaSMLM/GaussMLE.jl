@@ -116,7 +116,7 @@ All 2D emitter types include these base fields:
 | `x`, `y` | Fitted position | microns |
 | `photons` | Total signal | photons (IdealCamera), electrons (sCMOS) |
 | `bg` | Background level | photons/pixel (IdealCamera), electrons/pixel (sCMOS) |
-| `σ_x`, `σ_y` | Position uncertainty (CRLB); `Inf` for a fit on a position or width bound or a Fisher matrix singular to working precision | microns |
+| `σ_x`, `σ_y` | Position uncertainty (CRLB); `Inf` for a fit that found no emitter or did not measure it: one on a position, photon or width bound, a spline fit whose table does not reach its whole ROI, a ROI with an unusable pixel, or a Fisher matrix singular to working precision | microns |
 | `σ_xy` | Position covariance (off-diagonal of Fisher matrix inverse) | microns² |
 | `σ_photons` | Signal uncertainty | photons (IdealCamera), electrons (sCMOS) |
 | `σ_bg` | Background uncertainty | photons/pixel (IdealCamera), electrons/pixel (sCMOS) |
@@ -152,8 +152,8 @@ Raw Movie → SMLMBoxer.jl → ROIBatch → GaussMLE.fit() → BasicSMLD → Ana
 
 ### Wrapping an Array in ROIBatch
 
-If you cut the ROIs yourself, wrap the array in a `ROIBatch` with your camera. Three things have
-to be right, because each gives wrong results without an error when it is not:
+If you cut the ROIs yourself, wrap the array in a `ROIBatch` with your camera. These things
+have to be right, because a wrong one gives wrong results, some without a warning:
 
 - **The order of the axes.** The array is `data[row, column, roi]`: the first index is y, the
   second is x. Images stored `[x, y]` give swapped positions and, in a 3D astigmatic fit, z of the
@@ -163,9 +163,21 @@ to be right, because each gives wrong results without an error when it is not:
   give wrong photons, backgrounds and p-values, and with only the offset subtracted, wrong
   uncertainties too. For an sCMOS camera pass the counts as recorded and an `SCMOSCamera` with its
   offset, gain and read noise: `fit` converts them.
+- **A background subtracted before the fit.** Do not subtract one from the images. Its noise
+  stays in the data, and an `IdealCamera` fit does not know of it: with 5 photons per pixel
+  subtracted and 1 left, simulated spots of 300 photons scattered 1.4 times as far as `σ_x` said,
+  and every p-value was below 0.01. `fit` warns when it finds negative counts. If only
+  subtracted data are left, give the subtracted background `b` as noise, with `fit(data, fitter; variance_map = fill(b, 11, 11))`
+  for an array of 11-pixel ROIs, or an `SCMOSCamera` of read noise `sqrt(b)`, offset 0 and gain
+  1 for a `ROIBatch`. That is the likelihood of the counts before the subtraction.
+- **Dead pixels of an sCMOS camera.** A ROI that covers a pixel whose gain is zero, negative or
+  not finite is lost: a p-value of 0 and infinite uncertainties, with a warning. Give such a pixel
+  a gain of 1 and a read noise of 1e4 e⁻, and the ROI is fitted from its other pixels.
 - **The corners.** `x_corners` and `y_corners` are the column and the row, counted from 1, of each
-  ROI's first pixel on the camera. Positions are in microns from the outer edge of the camera's
-  first pixel, so the center of column `c` is at `(c - 0.5) * pixel_size`.
+  ROI's first pixel on the camera. Positions are in the camera's own microns: the center of
+  column `c` is at `camera.pixel_edges_x[1] + (c - 0.5) * pixel_size`, and that first edge is 0
+  unless the camera is a crop built with its place on the sensor. The pixels must be evenly
+  spaced; `fit` refuses a camera whose are not.
 
 ```julia
 using GaussMLE

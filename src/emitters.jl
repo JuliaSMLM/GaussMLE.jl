@@ -96,7 +96,7 @@ end
 
 ## Uncertainties (CRLB)
 Every uncertainty is `Inf` (and the covariances zero) for a fit that ended on a
-position or width bound or whose Fisher matrix is singular to working precision.
+position, photon or width bound or whose Fisher matrix is singular to working precision.
 That of a parameter held fixed is 0.
 
 - `σ_x::T`, `σ_y::T`: Position uncertainties (microns)
@@ -165,7 +165,7 @@ end
 
 ## Uncertainties (CRLB)
 Every uncertainty is `Inf` (and the covariances zero) for a fit that ended on a
-position or width bound or whose Fisher matrix is singular to working precision.
+position, photon or width bound or whose Fisher matrix is singular to working precision.
 That of a parameter held fixed is 0.
 
 - `σ_x::T`, `σ_y::T`: Position uncertainties (microns)

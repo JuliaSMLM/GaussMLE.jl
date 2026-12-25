@@ -224,6 +224,10 @@ The kernel uses the Fisher matrix for both optimization and uncertainty estimati
    - A parameter on a bound whose gradient points out of the box, or one fixed by equal
      bounds whatever its gradient, is held (identity row and column via `_hold_rows`, zero
      gradient) while the rest take the step
+   - A pixel with counts where the model expects exactly 0 (a Gaussian's Float32 tail on a
+     background of 0) gets an expected count of 1e-6 (`_pixel_variance`), in the objective,
+     the gradient, the Fisher matrix and the Pearson statistic; skipped, it would neither
+     lift the background nor lower the p-value
    - `_fit_objective` takes the limit `-(mu + v)` when data + read-noise variance is 0
      (else 0 * log(0) = NaN with a zero background) and returns -Inf where `mu + v < 0`
      (never a log of a negative number, which throws on the CPU); variance maps are checked
@@ -295,8 +299,11 @@ The kernel uses the Fisher matrix for both optimization and uncertainty estimati
      x or y (and z for AstigmaticXYZNB and SplinePSFModel) ended exactly on a lower or
      upper bound of the constraints the kernel used did not localize an emitter inside the
      allowed region: its uncertainties are `Inf` and covariances zero too; parameters
-     and p-value are unchanged. The same holds for a fitted width
-     (`_width_indices`: GaussianXYNBS, GaussianXYNBSXSY) on its bound. A parameter the
+     and p-value are unchanged. The same holds for the photon count (the first of
+     `_photon_background_indices`; an empty ROI ends at 1 photon) and a fitted width
+     (`_width_indices`: GaussianXYNBS, GaussianXYNBSXSY) on its bound, and for a spline fit
+     whose table does not reach every pixel of its ROI (`_mark_uncovered_fits!`, one method
+     per spline model). A parameter the
      caller holds fixed (`lower == upper`) is not a bound hit
    - A parameter held fixed is known: the kernel replaces its row and column of the Fisher
      matrix by the identity's (`_hold_rows`) before the inversion and reports 0 for it, and

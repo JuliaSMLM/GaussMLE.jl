@@ -45,7 +45,21 @@ uncertainties and p-values of every model change.
   the Poisson deviance, which is not chi-squared at low counts.
 - A fit whose x, y, z or fitted width ends on a bound, or whose Fisher matrix is singular to
   working precision, reports infinite uncertainties and zero covariances. A width stopped at
-  its limit of 5 pixels (or 0.3) came back as an ordinary result with a small uncertainty.
+  its limit of 5 pixels (or 0.3) came back as an ordinary result with a small uncertainty. So
+  does a fit whose photon count ends on its bound: an empty ROI came back as a spot of 1 photon in
+  the center of its box, with an uncertainty of 178 nm (11 pixels of 0.1 µm) and a p-value of 1.
+- A ROI that covers an sCMOS pixel of zero or negative gain gets a p-value of 0 and infinite
+  uncertainties, with a warning. The pixel counted as a dark one: beside the center of a
+  1,000-photon spot it moved the position by 14 nm at a stated uncertainty of 6 nm, with a p-value
+  near 1. A gain of 1 and a read noise of 1e4 e- give a dead pixel no weight and keep the ROI.
+- `fit` warns about negative counts with an `IdealCamera`. After a background is subtracted the
+  uncertainties are too small (0.71 of the scatter at 300 photons, 5 photons per pixel subtracted
+  and 1 left); the subtracted background given as `variance_map` makes them right.
+- `fit` and `generate_roi_batch` refuse a camera whose pixels are not evenly spaced; one column of
+  another width put positions up to 20 nm off on a 64-pixel camera.
+- `generate_roi_batch` throws an `ArgumentError` for parameters that give a pixel a negative or
+  non-finite expected count, which became a count of 0, and for an `n_rois` that differs from the
+  number of columns of `true_params`, which was ignored.
 - With a parameter held fixed (equal lower and upper bounds), the reported uncertainties of
   the others are smaller, because the fixed value now counts as known: for a spot of 1,000
   photons, 1.3 pixels wide, on a background of 10 with the background fixed, that of the
@@ -95,8 +109,9 @@ uncertainties and p-values of every model change.
   by more than 0.5 plus the largest rounding error of the two single-precision sums over the
   ROI's pixels). A MicroscopePSFs spline is zero outside its own grid, so its
   `lateral_range` defaults to the largest the grid covers and a larger one is refused, and a
-  ROI wider than the model covers is refused: a PSF cut off at its grid's edge is never
-  fitted. A MicroscopePSFs `PlanePSF` of a spline keeps the spline's grid with z shifted by
+  ROI wider than the model covers is refused. A fit whose emitter ends so near a ROI's edge that
+  the table does not reach the opposite pixels reports infinite uncertainties. Custom z bounds that
+  meet `z_range` in a single z are refused. A MicroscopePSFs `PlanePSF` of a spline keeps the spline's grid with z shifted by
   `-dz`. A `MultiChannelPSF` is refused by `SplinePSFModel`: fit each channel with its own
   model, or two channels at once with `JointSplinePSFModel`.
 - **JointSplinePSFModel**: one emitter fitted to two images of the same frame at once
@@ -142,6 +157,9 @@ uncertainties and p-values of every model change.
   names the parameter and the values. With z bounds in reverse order every fit came back with
   infinite uncertainties; with the photon or background bounds in reverse order, or a
   negative step limit, no fit converged but all had finite uncertainties.
+- With a lower bound of 0 on the background, a pixel with counts where a Gaussian's Float32 tail
+  is 0 was left out of the fit and of the p-value: a 40,000-photon spot with two stray photons, its
+  background held at 0, had a p-value of 1. It is 0 now, and a free background rises to fit them.
 - `generate_roi_batch` on an sCMOS camera reads its calibration maps as (y, x), as the
   camera and the fit do; before, it took them at swapped coordinates.
 - GPU retries: only resource errors are retried; an out-of-memory error halves the batch;

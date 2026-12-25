@@ -39,3 +39,30 @@ using Test, GaussMLE, SMLMData
         end
     end
 end
+
+# A photon where a bright spot on a background of 0 leaves the model exactly 0 expected counts
+# in Float32 (test/unusable_inputs.jl checks the values on the CPU).
+@testset "counts where the model expects none, on the GPU" begin
+    model = GaussianXYNB(0.1f0)
+    pixel_model = GaussMLE.to_pixel_units(model, 0.1f0)
+    θ = GaussMLE.Params{4}(9, 9, 40000, 0)
+    data = Float32[
+        round(GaussMLE.evaluate_psf(pixel_model, i, j, θ)) for i in 1:17, j in 1:17, _ in 1:1
+    ]
+    data[9, 2, 1] = data[9, 16, 1] = 1
+    for top in (0.0f0, Inf32)
+        constraints = GaussMLE.ParameterConstraints{4}(
+            GaussMLE.Params{4}(-1, -1, 1, 0), GaussMLE.Params{4}(19, 19, Inf, top),
+            GaussMLE.Params{4}(1, 1, Inf, Inf)
+        )
+        on(backend) = begin
+            f = GaussMLEConfig(; psf_model = model, backend, constraints)
+            only(first(fit(data, f)).emitters)
+        end
+        gpu, cpu = on(:gpu), on(:cpu)
+        @test gpu.x ≈ cpu.x atol = 0.05 * cpu.σ_x
+        @test gpu.σ_x ≈ cpu.σ_x rtol = 0.02
+        @test gpu.bg ≈ cpu.bg rtol = 0.02
+        @test (gpu.pvalue == 0) == (cpu.pvalue == 0) == (top == 0)
+    end
+end

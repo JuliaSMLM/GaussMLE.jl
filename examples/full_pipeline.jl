@@ -83,8 +83,7 @@ batch, boxer_info = getboxes(
 
 n_detected = length(batch)
 println("  ✓ Detected $n_detected ROIs")
-println("  Input emitters: $n_emitters")
-println("  Detection efficiency: $(round(n_detected / n_emitters * 100, digits = 1))%")
+println("  Input emitters: $n_emitters (step 5 says how many of them were found)")
 
 # Step 3: Fit with GaussMLE
 println("\nStep 3: Fit PSFs (GaussMLE)")
@@ -122,31 +121,32 @@ println("-"^50)
 
 println("  Input: $n_emitters emitters")
 println("  Detected: $n_detected spots")
-println("  Fitted: $(length(smld_output.emitters)) localizations")
-println(
-    "  Recovery: $(round(length(smld_output.emitters) / n_emitters * 100, digits = 1))%",
-)
+n_fitted = length(smld_output.emitters)
+println("  Fitted: $n_fitted localizations")
 
-# Match each localization to the nearest true emitter in the same frame (within 0.3 μm)
+# Match localizations to true emitters of the same frame within 0.3 μm, nearest pairs first
+# and each used once: a localization without a partner is a false one, and a second one on
+# the same emitter does not count as another emitter found
+pairs = [
+    (hypot(e.x - t.x, e.y - t.y), i, k)
+        for (i, e) in enumerate(smld_output.emitters)
+        for (k, t) in enumerate(emitters_true) if t.frame == e.frame
+]
+sort!(filter!(p -> p[1] < 0.3, pairs))
+used_fit = falses(n_fitted)
+used_true = falses(n_emitters)
 dx = Float64[]
 dy = Float64[]
-for e in smld_output.emitters
-    best = nothing
-    best_d = 0.3
-    for t in emitters_true
-        t.frame == e.frame || continue
-        d = hypot(e.x - t.x, e.y - t.y)
-        if d < best_d
-            best = t
-            best_d = d
-        end
-    end
-    if best !== nothing
-        push!(dx, e.x - best.x)
-        push!(dy, e.y - best.y)
-    end
+for (_, i, k) in pairs
+    (used_fit[i] || used_true[k]) && continue
+    used_fit[i] = used_true[k] = true
+    push!(dx, smld_output.emitters[i].x - emitters_true[k].x)
+    push!(dy, smld_output.emitters[i].y - emitters_true[k].y)
 end
-println("  Matched to a true emitter: $(length(dx)) of $(length(smld_output.emitters))")
+n_found = length(dx)
+println("  True emitters found: $n_found of $n_emitters \
+    ($(round(100 * n_found / n_emitters, digits = 1))%)")
+println("  Localizations without a true emitter: $(n_fitted - n_found) of $n_fitted")
 if !isempty(dx)
     # The median is robust to the occasional pair of emitters that land within one PSF
     println("  Median |position error| (nm): x = \

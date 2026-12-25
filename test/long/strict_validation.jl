@@ -61,8 +61,8 @@ Using the new camera-aware simulator for reliable test data generation
         errors = fitted .- expected
         bias = mean(errors)
         empirical_std = std(errors)  # Measure precision (error std), not spread!
-        mean_reported_std = mean(uncertainties)
-        std_ratio = empirical_std / mean_reported_std
+        rms_reported_std = sqrt(mean(abs2, uncertainties))
+        std_ratio = empirical_std / rms_reported_std
 
         bias_pass = abs(bias) < bias_tol
 
@@ -76,7 +76,7 @@ Using the new camera-aware simulator for reliable test data generation
             println("\nParameter: $(param_names[min(param_idx, length(param_names))])")
             println("  Bias: $(round(bias, digits = 4)) (tolerance: ±$bias_tol)")
             println("  Empirical STD: $(round(empirical_std, digits = 4))")
-            println("  Mean reported STD: $(round(mean_reported_std, digits = 4))")
+            println("  RMS reported STD: $(round(rms_reported_std, digits = 4))")
             println("  STD ratio: $(round(std_ratio, digits = 3)) (should be ≈1.0)")
             println("  Bias test: $(bias_pass ? "PASS" : "FAIL")")
             println("  STD test: $(std_pass ? "PASS" : "FAIL")")
@@ -84,7 +84,7 @@ Using the new camera-aware simulator for reliable test data generation
 
         return (
             bias = bias, empirical_std = empirical_std,
-            mean_reported_std = mean_reported_std, std_ratio = std_ratio,
+            rms_reported_std = rms_reported_std, std_ratio = std_ratio,
             bias_pass = bias_pass, std_pass = std_pass,
         )
     end
@@ -203,7 +203,7 @@ Using the new camera-aware simulator for reliable test data generation
         @test x_val.std_pass
 
         # Check that uncertainties are appropriately larger
-        @test x_val.mean_reported_std > 0.08f0
+        @test x_val.rms_reported_std > 0.08f0
     end
 
     @testset "Edge Position Tests" begin
@@ -330,7 +330,7 @@ Using the new camera-aware simulator for reliable test data generation
         @test x_val.std_pass
 
         # Uncertainties should be larger than ideal camera
-        @test x_val.mean_reported_std > 0.05f0
+        @test x_val.rms_reported_std > 0.05f0
     end
 
     @testset "Different PSF Models" begin
