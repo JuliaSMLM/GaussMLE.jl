@@ -1,12 +1,13 @@
-# Fits that did not localize an emitter report infinite uncertainties: a fit pinned on a
-# position bound (applied on the host after the kernel) and a Fisher matrix singular to
-# working precision (decided in the kernel by `_invert_fisher`). The ROIs below are
+# Fits that did not localize an emitter, or measure its width, report infinite uncertainties:
+# a fit pinned on a position or width bound (applied on the host after the kernel) and a
+# Fisher matrix singular to working precision (decided in the kernel by `_invert_fisher`). The ROIs below are
 # rendered noise-free by SMLMSim: a Gaussian PSF on a 9 x 9 sCMOS camera (0.1 um pixels,
-# gain 1, offset 0, read noise 1 e-) with the emitter at or beyond the box edge, fitted
-# with GaussianXYNBS. The first (x 0.0, y 10.6 px, 2766 photons, PSF sigma 0.07 um,
-# background 414 per pixel) is fitted with y on its upper bound (11 px), and its Fisher
-# matrix is singular to working precision as well. Each of these fits meets its convergence
-# test (`n_converged`, or the kernel's flag), so it is the path itself that reports Inf.
+# gain 1, offset 0, read noise 1 e-) with the emitter beyond the box edge, fitted with
+# GaussianXYNBS. The first (x 5, y 12 px, 10,000 photons, PSF sigma 0.13 um, background 10
+# per pixel) lies 1 px beyond the upper y bound (11 px), so the likelihood rises up to the
+# bound, and its Fisher matrix there can be inverted: only the bound makes it report Inf.
+# Each of these fits meets its convergence test (`n_converged`, or the kernel's flag), so it
+# is the path itself that reports Inf.
 using Test, GaussMLE, SMLMData, StaticArrays, Random
 using MicroscopePSFs: GaussianPSF
 using SMLMSim: gen_images, poisson_noise
@@ -26,7 +27,7 @@ end
 
 @testset "Fits on a bound and singular Fisher matrices" begin
     zp_batch = ROIBatch(
-        sim_roi(0.0f0, 10.6f0, 2766, 414.0, 0.07), Int32[1], Int32[1], Int32[1], SIM_CAMERA
+        sim_roi(5.0f0, 12.0f0, 10000, 10.0, 0.13), Int32[1], Int32[1], Int32[1], SIM_CAMERA
     )
     emitter_sigmas(e) = (e.σ_x, e.σ_y, e.σ_photons, e.σ_bg, e.σ_σ)
 
@@ -40,13 +41,59 @@ end
         @test info.n_converged == 1
     end
 
+    @testset "a fitted width on its limit reports Inf" begin
+        # Spots of 20,000 photons on a background of 5, 21 x 21 pixels, noise-free, whose
+        # widths in x and y are inside the limits of 0.3 and 5 pixels or beyond one of them.
+        # With finite uncertainties a true width of 0.6 um came back as 0.500 +- 0.010 um.
+        camera = IdealCamera(64, 64, 0.1f0)
+        function width_fit(σx, σy, model; constraints = nothing)
+            psf = GaussMLE.to_pixel_units(GaussianXYNBSXSY(), 0.1f0)
+            theta = GaussMLE.Params{6}(11, 11, 20000, 5, σx / 0.1, σy / 0.1)
+            mu = Float32[GaussMLE.evaluate_psf(psf, i, j, theta) for i in 1:21, j in 1:21]
+            batch = ROIBatch(
+                reshape(mu, 21, 21, 1), Int32[1], Int32[1], Int32[1], camera
+            )
+            smld, info = fit(batch; psf_model = model, backend = :cpu, constraints)
+            @test info.n_converged == 1
+            return only(smld.emitters)
+        end
+        xy_sigmas(e) = (e.σ_x, e.σ_y, e.σ_photons, e.σ_bg, e.σ_σx, e.σ_σy)
+
+        for (width, limit) in ((0.6, 0.5), (0.02, 0.03))
+            e = width_fit(width, width, GaussianXYNBS())
+            @test e.σ ≈ limit atol = 1.0e-6
+            @test all(==(Inf32), emitter_sigmas(e)) && e.σ_xy == 0
+            @test isfinite(e.x) && isfinite(e.photons) && isfinite(e.pvalue)
+        end
+        # One of two widths is enough, whichever it is
+        for (σx, σy) in ((0.6, 0.13), (0.13, 0.6))
+            e = width_fit(σx, σy, GaussianXYNBSXSY())
+            @test max(e.σx, e.σy) ≈ 0.5 atol = 1.0e-6
+            @test all(==(Inf32), xy_sigmas(e)) && e.σ_xy == 0
+        end
+        # Inside the limits nothing changes
+        @test all(isfinite, emitter_sigmas(width_fit(0.45, 0.45, GaussianXYNBS())))
+        @test all(isfinite, xy_sigmas(width_fit(0.45, 0.13, GaussianXYNBSXSY())))
+        # A wider limit from the caller measures the wide spot; a width held fixed is no hit
+        limits(lo, hi) = GaussMLE.ParameterConstraints{5}(
+            GaussMLE.Params{5}(-1, -1, 1, 0.01, lo),
+            GaussMLE.Params{5}(23, 23, Inf32, Inf32, hi),
+            GaussMLE.Params{5}(1, 1, Inf32, Inf32, 0.5),
+        )
+        wide = width_fit(0.6, 0.6, GaussianXYNBS(); constraints = limits(0.3, 10))
+        @test wide.σ ≈ 0.6 atol = 1.0e-3
+        @test all(isfinite, emitter_sigmas(wide))
+        held = width_fit(0.45, 0.45, GaussianXYNBS(); constraints = limits(4.5, 4.5))
+        @test isfinite(held.σ_x) && isfinite(held.σ_y)
+    end
+
     @testset "a ROI with a Fisher matrix singular to accumulation error" begin
         # The emitter is just beyond the first row (x 8.8, y -0.9 px, PSF sigma 0.05 um,
         # 57163 photons, background 9.8). No position ends on a bound, but the Fisher matrix
         # is singular to working precision. At the fit's end point its smallest Jacobi-scaled
-        # Cholesky pivot is about 21 to 23 eps on the CPU paths of KernelAbstractions 0.9 and
-        # 0.10: above N * eps, where that tolerance reports sigma_x = 72 nm (finite, and
-        # plausible) and sigma_y = 1.5 um, and at or below n_pixels * eps, the accumulation
+        # Cholesky pivot is about 20 to 23 eps on the CPU paths of KernelAbstractions 0.9 and
+        # 0.10: above N * eps, where that tolerance reports sigma_x = 40 nm (finite, and
+        # plausible) and sigma_y = 1.2 um, and at or below n_pixels * eps, the accumulation
         # error of the Float32 sum over the box's pixels. The pivot is rounding noise and
         # moves with the platform; the constructed matrix in the `_invert_fisher` test below
         # holds that band on every path.

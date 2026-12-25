@@ -162,11 +162,14 @@ else
                 1 < b2.x_corners[i] < 64 - box - 3 && 1 < b2.y_corners[i] < 128 - box + 1
             four = findall(inner, 1:n)[1:4]
             k = four[1]
-            xs = copy(b2.x_corners)
-            xs[k] += Int32(4)
+            # ROI 2 of pair k 3 px off along y: both PSF tables still reach every pixel, so
+            # the uncertainties stay finite whatever the noise (2,000 of 2,000 draws). 4 px
+            # along x puts the emitter at the edge of view 2's table: finite in 1 of 4.
+            ys = copy(b2.y_corners)
+            ys[k] -= Int32(3)
             got = Ref{Any}()
             @test_logs (:warn, Regex("in 1 of the \\d+ pairs away from the sensor edges \\(the first is pair $k, at -?[0-9.]+ px in x")) match_mode = :any (
-                got[] = fit((b1, view2(xs)), fitter)
+                got[] = fit((b1, view2(b2.x_corners, ys)), fitter)
             )
             @test all(e -> isfinite(e.σ_x) && isfinite(e.σ_bg2), got[][1].emitters)
             # every pair's offset (centre of ROI 1 mapped to camera 2, minus the centre of
@@ -174,7 +177,7 @@ else
             off = got[][1].metadata["pair_offsets_px"]
             valid = fit((b1, b2), fitter)[1].metadata["pair_offsets_px"]
             @test size(off) == (2, n)
-            @test off[1, k] ≈ valid[1, k] - 4 && off[2, k] == valid[2, k]
+            @test off[1, k] == valid[1, k] && off[2, k] ≈ valid[2, k] + 3
             @test all(abs.(valid) .< 2)
             @test_logs (:warn, r"in 4 of the 4 pairs") match_mode = :any fit(
                 (
@@ -200,6 +203,9 @@ else
                 Float32.(16384 .+ (0:64) .* 0.1), Float32.(joint_edges(1, 128, 0.1))
             )
             @test GaussMLE._uniform_pixel_grid(far32, 1)[2][1] ≈ 0.1 rtol = 1.0e-4
+            # The registration's pixel size is the one the positions are converted with
+            whole32 = IdealCamera(2304, 2304, 0.1f0)
+            @test GaussMLE._uniform_pixel_grid(whole32, 1)[2][1] === Float64(0.1f0)
             # and edges of an exact type are judged as they are
             exact = IdealCamera([i // 10 for i in 0:64], [i // 10 for i in 0:128])
             @test GaussMLE._uniform_pixel_grid(exact, 1)[2][1] ≈ 0.1

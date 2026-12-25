@@ -265,10 +265,16 @@ function estimate_batch_memory(
         statistics_bytes + corners_bytes + converged_bytes + map_bytes
 end
 
+# Number of parameters a fit estimates: one the caller holds fixed (equal bounds) is known.
+_n_fitted(::Nothing, n_params::Integer) = n_params
+_n_fitted(c::ParameterConstraints, ::Integer) = count(c.lower .!= c.upper)
+
 # Goodness-of-fit p-values from the Pearson statistic `chi2` = sum (d - mu)^2 / variance
 # over a fit's pixels, against chi-squared with `df` degrees of freedom. `ccdf` keeps the
-# upper tail exact where `1 - cdf` rounds to zero in Float32.
+# upper tail exact where `1 - cdf` rounds to zero in Float32. An empty batch can have boxes of
+# 0 pixels, for which there is no distribution.
 function _gof_pvalues(chi2::AbstractVector{Float32}, df::Integer)
+    isempty(chi2) && return Float32[]
     dist = Chisq(df)
     return Float32[Float32(ccdf(dist, Float64(c))) for c in chi2]
 end
@@ -320,19 +326,20 @@ function _cleanup_after_failure(vendor, dev_idx, context_active::Bool)
 end
 
 # A fit whose x or y (and z, for a model with an axial position) ended exactly on a bound
-# of `constraints` did not localize an emitter inside the allowed region: its Fisher matrix
-# says nothing about where the emitter is. Its uncertainties become `Inf` and its
-# covariances zero, the convention of a failed inversion; fitted parameters and chi2
-# stay. The clamp returns the bound itself, so equality is exact. A parameter
-# the caller holds fixed (equal bounds) is skipped.
+# of `constraints` did not localize an emitter inside the allowed region, and one whose
+# fitted width did has the shape of the bound, not of the spot: its Fisher matrix describes
+# neither. Its uncertainties become `Inf` and its covariances zero, the convention of a
+# failed inversion; fitted parameters and chi2 stay. The clamp returns the bound itself, so
+# equality is exact. A parameter the caller holds fixed (equal bounds) is skipped.
 function _mark_pinned_fits!(
         uncertainties::Matrix{Float32}, covariances::Matrix{Float32},
         results::Matrix{Float32}, constraints::ParameterConstraints, psf_model::PSFModel
     )
-    n_pinned = _has_axial_position(typeof(psf_model)) ? 3 : 2
+    position = _has_axial_position(typeof(psf_model)) ? (1, 2, 3) : (1, 2)
+    checked = (position..., _width_indices(psf_model)...)
     for i in axes(results, 2)
         pinned = false
-        for k in 1:n_pinned
+        for k in checked
             # A parameter the caller holds fixed (lower == upper) is not a bound hit.
             constraints.lower[k] == constraints.upper[k] && continue
             pinned |=
@@ -343,6 +350,23 @@ function _mark_pinned_fits!(
             uncertainties[:, i] .= Inf32
             covariances[:, i] .= 0.0f0
         end
+    end
+    return nothing
+end
+
+# A fit without a finite Pearson statistic describes nothing: its ROI has a NaN or infinite
+# pixel, or the model has no value at its end point. Its uncertainties become `Inf`, its
+# covariances zero and its statistic `Inf` (a p-value of 0), and it does not count as converged.
+function _mark_unfitted!(
+        uncertainties::Matrix{Float32}, covariances::Matrix{Float32},
+        chi2::Vector{Float32}, converged::AbstractVector{UInt8}
+    )
+    for i in eachindex(chi2)
+        isfinite(chi2[i]) && continue
+        uncertainties[:, i] .= Inf32
+        covariances[:, i] .= 0.0f0
+        chi2[i] = Inf32
+        converged[i] = 0x00
     end
     return nothing
 end
@@ -444,6 +468,9 @@ function _run_mle_kernel!(
                 "image(s) per emitter, the data hold $views"
         )
     )
+    # Nothing to launch for an empty batch (a block of frames without detections)
+    n_fits == 0 && return (:cpu, -1, 0, 0)
+
     # Every fit method reaches the kernel here, so a ROI the PSF table cannot cover is
     # refused before the CPU path and before any GPU poll.
     _validate_psf_box(psf_pixels, box_size)
@@ -795,6 +822,7 @@ function _run_mle_kernel!(
     end
 
     _mark_pinned_fits!(uncertainties, covariances, results, constraints, fitter.psf_model)
+    _mark_unfitted!(uncertainties, covariances, chi2, converged)
     return (actual_backend, device_id, actual_batch_size, actual_n_batches)
 end
 
@@ -830,9 +858,10 @@ Use `ROIBatch` for real camera calibration and coordinates.
 # Returns
 - `Tuple{BasicSMLD, GaussMLEFitInfo}`: Fitted localizations and fit metadata
 
-A fit with a singular Fisher matrix, or whose x, y (or z) ended exactly on a bound of its
-constraints, reports `Inf` for every uncertainty and zero covariances; its parameters and
-p-value are as fitted.
+A fit with a singular Fisher matrix, or whose x, y, z or fitted width ended exactly on a
+bound of its constraints, reports `Inf` for every uncertainty and zero covariances; its
+parameters and p-value are as fitted. A parameter held fixed (equal lower and upper bounds)
+counts as known: it reports an uncertainty of 0, and those of the others assume its value.
 
 # Examples
 ```julia
@@ -900,8 +929,8 @@ function fit(
         fitter; converged
     )
 
-    # Goodness-of-fit p-values: Pearson statistic against χ²(df), df = n_pixels - n_params
-    pvalues = _gof_pvalues(chi2, box_size^2 - n_params)
+    # Goodness-of-fit p-values: Pearson statistic against χ²(df), df = n_pixels - n_fitted
+    pvalues = _gof_pvalues(chi2, box_size^2 - _n_fitted(fitter.constraints, n_params))
 
     # Minimal ROIBatch for the SMLD conversion, every ROI at corner (1, 1): emitter x, y
     # are positions within the ROI. (Tiled corners put ROI k at x of (k - 1) boxes, where
@@ -974,9 +1003,13 @@ function fit(roi::AbstractMatrix{T}, fitter::GaussMLEConfig) where {T}
 end
 
 # Models can specialize camera conversion without changing the ROIBatch fit methods.
+# Sizes within 1e-4 of each other are square pixels: the difference is the rounding of a
+# camera's Float32 pixel edges, and such a width error is far below any fit's precision.
 function _model_for_camera(model::PSFModel, camera)
-    pixel_size = camera.pixel_edges_x[2] - camera.pixel_edges_x[1]
-    return to_pixel_units(model, pixel_size)
+    pixel_size_x, pixel_size_y = get_pixel_sizes(camera)
+    isapprox(pixel_size_x, pixel_size_y; rtol = 1.0e-4) &&
+        return to_pixel_units(model, pixel_size_x)
+    return to_pixel_units(model, pixel_size_x, pixel_size_y)
 end
 
 # Fit method for ROIBatch - returns (BasicSMLD, GaussMLEFitInfo) with real camera
@@ -1018,8 +1051,8 @@ function fit(
         fitter; converged
     )
 
-    # Goodness-of-fit p-values: Pearson statistic against χ²(df), df = n_pixels - n_params
-    pvalues = _gof_pvalues(chi2, box_size^2 - n_params)
+    # Goodness-of-fit p-values: Pearson statistic against χ²(df), df = n_pixels - n_fitted
+    pvalues = _gof_pvalues(chi2, box_size^2 - _n_fitted(fitter.constraints, n_params))
 
     # Use real ROIBatch for coordinate conversion (preserves corners!)
     loc_result = create_localization_result(
@@ -1088,8 +1121,8 @@ function fit(
         fitter; converged
     )
 
-    # Goodness-of-fit p-values: Pearson statistic against χ²(df), df = n_pixels - n_params
-    pvalues = _gof_pvalues(chi2, box_size^2 - n_params)
+    # Goodness-of-fit p-values: Pearson statistic against χ²(df), df = n_pixels - n_fitted
+    pvalues = _gof_pvalues(chi2, box_size^2 - _n_fitted(fitter.constraints, n_params))
 
     # Use original ROIBatch for coordinate conversion (preserves corners and original
     # camera!)
@@ -1145,9 +1178,13 @@ ROI, before any kernel launch.
 # Returns
 - `Tuple{BasicSMLD, GaussMLEFitInfo}`: Fitted localizations and fit metadata
 
-A fit with a singular Fisher matrix, or whose x, y (or z) ended exactly on a bound of its
-constraints, reports `Inf` for every uncertainty and zero covariances; its parameters and
-p-value are as fitted.
+A fit with a singular Fisher matrix, or whose x, y, z or fitted width ended exactly on a
+bound of its constraints, reports `Inf` for every uncertainty and zero covariances; its
+parameters and p-value are as fitted. A parameter held fixed (equal lower and upper bounds)
+counts as known: it reports an uncertainty of 0, and those of the others assume its value.
+A ROI with a NaN or infinite pixel (also from the camera's offset or gain) reports `Inf`
+uncertainties and a p-value of 0; the other ROIs are not affected. A batch without ROIs
+returns a `BasicSMLD` without emitters.
 
 # Examples
 Fit 10 simulated ROIs on the CPU:

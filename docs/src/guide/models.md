@@ -1,6 +1,6 @@
 # Models
 
-GaussMLE.jl provides five PSF model types, including `SplinePSFModel` for calibrated
+GaussMLE.jl provides six PSF model types, including `SplinePSFModel` for calibrated
 tabulated or learned 3D PSFs. All models run on CPU and GPU. Each differs in which
 parameters are fitted versus fixed.
 
@@ -63,6 +63,10 @@ sigma_uncertainties = [e.σ_σ for e in smld.emitters]
 - PSF width is unknown
 - Quality control (filter by PSF width)
 
+The width is held between 0.3 and 5 pixels. A fit that ends on either limit reports infinite
+uncertainties, for this model and for either width of `GaussianXYNBSXSY`; see the PSF width
+example ([PSF Width Fitting Example](@ref)), which also shows how to raise the limit.
+
 ### GaussianXYNBSXSY - Anisotropic 2D Gaussian
 
 Model with 6 fitted parameters for elliptical PSFs:
@@ -103,6 +107,8 @@ Model for 3D localization using engineered astigmatism (5 fitted parameters):
 - **bg**: Background counts per pixel
 
 The z-position is encoded in the PSF shape through astigmatism calibration parameters.
+Measure them on beads as in [Calibration from Beads](@ref): widths of bright beads as recorded do
+not hold for a dye, and `σ_z` can be smaller than the scatter of z.
 
 ```julia
 using GaussMLE
@@ -133,6 +139,20 @@ The PSF width varies with z according to:
 \sigma_y(z) = \sigma_{y0} \sqrt{1 + \left(\frac{z+\gamma}{d}\right)^2 + A_y\left(\frac{z+\gamma}{d}\right)^3 + B_y\left(\frac{z+\gamma}{d}\right)^4}
 ```
 
+The fit searches z within ±1 µm by default. With a negative `Bx` or `By` the polynomial under a
+square root turns over away from the calibrated z and can go below zero. Below zero the model
+has no width and the fit rejects such z. Between the turnover and there the widths shrink
+again, so a second z can describe the same image about as well, and the fit can end there with
+finite uncertainties and a good p-value. Set the z bounds to the calibrated range:
+
+```julia
+bounds = GaussMLE.default_constraints(psf, 11)  # the ROI size
+lower, upper = collect(bounds.lower), collect(bounds.upper)
+lower[3], upper[3] = -0.45, 0.45                # the calibrated z range (microns)
+constraints = GaussMLE.ParameterConstraints{5}(lower, upper, bounds.max_step)
+fitter = GaussMLEConfig(; psf_model = psf, constraints)
+```
+
 **Use this model when:**
 - You have a cylindrical lens or other astigmatism
 - You need z-position information
@@ -157,7 +177,7 @@ Any callable `(x, y, z)` in microns works as well, without MicroscopePSFs:
 `SplinePSFModel(f; pixel_size, z_range)`. `pixel_size` accepts a `Real` for square pixels
 or an `(x, y)` tuple for rectangular pixels, for example `(0.1313, 0.1258)` in microns.
 The model stores both sizes as a Float32 tuple, and `fit(::ROIBatch)` rescales each axis
-to the camera's own spacing. This rectangular-pixel support is specific to `SplinePSFModel`.
+to the camera's own spacing.
 
 `lateral_range` must cover the half-diagonal of the ROI,
 `sqrt((box * pixel_size_x / 2)^2 + (box * pixel_size_y / 2)^2)`. The table ends at
@@ -240,9 +260,9 @@ end has no fixed start on its side; with a weakly astigmatic PSF, whose two side
 look alike, its fit then often ends on the other side, which lies within `0.2 R` of the end.
 On simulated pairs of ROIs of such a PSF, its focus 0.075 µm inside the end of a 1 µm range,
 the joint fit ended more than 0.03 µm in z from a fit from 81 starts over the whole range for
-up to half of the emitters 0.015 to 0.055 µm from the end without this start, and for at most
-4 of 300 with it, at 20,000 photons. At 2,000 photons it changes little (7 to 9 % of these
-fits end at the other maximum with it, 10 to 14 % without): there the two sides of focus
+up to 62 % of the emitters 0.015 to 0.055 µm from the end without this start, and for at most
+11 of 300 with it, at 20,000 photons. At 2,000 photons it changes little (7 to 10 % of these
+fits end at the other maximum with it, 10 to 16 % without): there the two sides of focus
 differ by less than the margin below, the 81-start fit itself lies more than 0.03 µm from the
 truth for most of these ROIs, and the noise decides the side of focus. Fits away from the
 ends take no more time.
@@ -268,25 +288,26 @@ z. The bound, 13 to 17 there, keeps the earlier fit on such ROIs. A pixel whose 
 hundreds of times its expected count (a hot pixel) rounds by more on its own, about 1 for
 18,000 counts on an expected 20, in a fit its p-value rejects. On six simulated calibrations, 20,000 one-image fits, a margin
 of 0.5 missed the highest maximum by more than 0.5 as often as a comparison in double
-precision down to 1e-4 (50 fits, against 81 with the fixed starts alone and 74 with a margin
-of 1) and put fewer fits on the z bound (177 against 223).
+precision down to 1e-4 (73 fits, against 158 with the fixed starts alone and 108 with a margin
+of 1) and put fewer fits on the z bound (221 against 257).
 
 That higher maximum is not always nearer the truth, and at low counts it is often on the bound
 itself. On one image of the same PSF and range, 9 x 9 ROIs, background 20, 300 emitters at
-each of z = -0.06, 0, 0.02, 0.04 and 0.06 µm from focus, the end start brought 211 more of the
-1,500 fits within 0.03 µm of the truth at 20,000 photons, with 5 more on the z bound; at 5,000
-photons 36 more within 0.03 µm and 59 more on the bound; at 2,000 photons 10 more and 43 more.
-Emitters on the far side of focus lose a few: at z = -0.06 µm, 113 of 300 fits ended within
-0.03 µm of the truth at 2,000 photons with the end start and 117 without, 186 and 204 at 5,000,
-289 and 291 at 20,000. Each changed fit is the one the data favor (the higher likelihood); a
+each of z = -0.06, 0, 0.02, 0.04 and 0.06 µm from focus, the end start brought 265 more of the
+1,500 fits within 0.03 µm of the truth at 20,000 photons, with 15 more on the z bound; at 5,000
+photons 54 more within 0.03 µm and 75 more on the bound; at 2,000 photons 11 more and 61 more.
+Emitters on the far side of focus lose a few: at z = -0.06 µm, 103 of 300 fits ended within
+0.03 µm of the truth at 2,000 photons with the end start and 109 without, 196 and 212 at 5,000,
+296 and 297 at 20,000. Each changed fit is the one the data favor (the higher likelihood); a
 fit on the bound reports infinite uncertainties, so filtering on finite uncertainties removes
 it.
 
-`starts = 1` fits from the scan start alone, which often settles in a wrong z basin of a
-defocused ROI: on simulated 15 px ROIs of an aberrated vector PSF at |z| 0.4 to 0.5 µm,
-one start ended more than 0.05 below the best log-likelihood found in 116 of 400 fits and
-the default in none. The fit is Levenberg-Marquardt on the full
-Fisher matrix, climbing the Poisson likelihood (IdealCamera) or the Poisson-shifted
+`starts = 1` fits from the scan start alone, which can settle in a wrong z basin of a
+defocused ROI: on simulated 15 px ROIs of an aberrated vector PSF focused 0.6 µm above the
+coverslip, with emitters 0.4 to 0.5 µm from focus, one start ended more than 0.05 below the
+best log-likelihood found in 96 of 1,000 fits on the side of focus away from the coverslip
+and in none of 1,000 on the other side, and the default in none. The fit is
+Levenberg-Marquardt on the full Fisher matrix, climbing the Poisson likelihood (IdealCamera) or the Poisson-shifted
 likelihood `(d + v) log(μ + v) - (μ + v)` with `v` the read-noise variance (sCMOS). The
 default constraints cap x and y steps at 1 pixel and z steps at 0.05 µm; photon and
 background steps are not capped (photons ≥ 1, background ≥ 0.01). A parameter on a bound
@@ -412,7 +433,7 @@ is the inverse Fisher matrix over both images, so it reflects all the informatio
 carry together: on simulated pairs of an astigmatic PSF with the second image focused
 0.15 µm deeper, the joint fit's x uncertainty was below either image's alone, and fits
 scatter at their CRLB. The p-value is the Pearson statistic over both images' pixels,
-`2 * box^2 - 6` degrees of freedom. On simulated 9 px pairs a joint fit took about 1.5 times
+`2 * box^2 - 6` degrees of freedom (one more for each parameter held fixed). On simulated 9 px pairs a joint fit took about 1.5 times
 as long as a `SplinePSFModel` fit of one image on the CPU (16 threads). On an NVIDIA RTX
 4090 it took about twice as long in batches of 100,000 pairs or more, and close to the same
 time in batches of 10,000, where the fixed cost of a GPU call dominates both.
@@ -434,8 +455,13 @@ in `adapt_structure`, as `SplinePSFModel` does with its point PSF. `simple_initi
 return an `SVector`, as `SplinePSFModel`'s does, not an `MVector`. Otherwise the fit fails
 with a `GPUCompiler.KernelError` ("passing non-bitstype argument").
 
-Two optional methods give the roles of a model's parameters. Both are internal names, and
-without them a model is treated as 2D and its bounds are not checked:
+`GaussMLE.to_pixel_units(psf, pixel_size)` returns the model with its widths in pixels. For a
+camera whose pixels are not square, define `GaussMLE.to_pixel_units(psf, pixel_size_x,
+pixel_size_y)` as well; without it such a camera is refused.
+
+Three optional methods give the roles of a model's parameters. All are internal names, and
+without them a model is treated as 2D, its bounds are not checked and a width bound is not
+marked:
 
 - `GaussMLE._has_axial_position(::Type{<:MyModel}) = true` when parameter 3 is z (the
   x, y, z, N, bg order of `AstigmaticXYZNB` and `SplinePSFModel`). The fit then reports the
@@ -446,6 +472,8 @@ without them a model is treated as 2D and its bounds are not checked:
   count and the background. The fit then refuses a negative lower bound on either with an
   `ArgumentError`. Without it no bound is checked; where the expected count plus the
   read-noise variance is negative, the objective is minus infinity, so a fit stays defined.
+- `GaussMLE._width_indices(::MyModel) = (5,)`, the positions of fitted PSF widths. A fit with
+  one of them on a bound then gets infinite uncertainties.
 
 ## Model Comparison
 

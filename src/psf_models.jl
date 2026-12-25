@@ -145,6 +145,10 @@ fitter = GaussMLEConfig(psf_model = psf)
 ```
 
 # Note
+A calibration whose polynomial under a square root goes negative at some z (a negative Bx or
+By, away from the calibrated range) has no width there; the fit rejects such z. Near it a second
+z can fit the same image: set the z bounds to the calibrated range (see the Models guide).
+
 Spatial calibration parameters are specified in microns for camera-independence.
 Internally, x, y and lateral widths use pixels; z, γ and d remain in microns.
 Ax, Ay, Bx and By are dimensionless.
@@ -217,13 +221,31 @@ end
     # Width calculation based on z position using GaussLib
     αx = GaussLib.compute_alpha((z - psf.γ), psf.Ax, psf.Bx, psf.d)
     αy = GaussLib.compute_alpha((z + psf.γ), psf.Ay, psf.By, psf.d)
-    σx = psf.σx₀ * sqrt(αx)
-    σy = psf.σy₀ * sqrt(αy)
+    σx = psf.σx₀ * _width_factor(αx)
+    σy = psf.σy₀ * _width_factor(αy)
 
     psf_x = integral_gaussian_1d(j, x, σx)
     psf_y = integral_gaussian_1d(i, y, σy)
     return bg + N * psf_x * psf_y
 end
+
+# Pixel-unit forms of GaussianXYNB and GaussianXYNBS on a camera whose pixels are not square:
+# one width in microns is a different number of pixels along x and along y. `to_pixel_units`
+# makes them; users never do. Both are evaluated as GaussianXYNBSXSY with the two widths.
+struct GaussianXYNBRect{T} <: PSFModel{4, T}
+    σx::T  # x pixels
+    σy::T  # y pixels
+end
+struct GaussianXYNBSRect{T} <: PSFModel{5, T}
+    ratio::T  # x over y pixel size: a width of σ x pixels is ratio * σ y pixels
+end
+
+@inline _with_xy_widths(psf::GaussianXYNBRect, θ::Params{4}) =
+    Params{6}(θ[1], θ[2], θ[3], θ[4], psf.σx, psf.σy)
+@inline _with_xy_widths(psf::GaussianXYNBSRect, θ::Params{5}) =
+    Params{6}(θ[1], θ[2], θ[3], θ[4], θ[5], psf.ratio * θ[5])
+@inline evaluate_psf(psf::Union{GaussianXYNBRect, GaussianXYNBSRect}, i, j, θ::Params) =
+    evaluate_psf(GaussianXYNBSXSY(), i, j, _with_xy_widths(psf, θ))
 
 # Note: compute_pixel_derivatives is implemented in psf_derivatives.jl for each model type
 
@@ -244,8 +266,13 @@ end
 
 """
     to_pixel_units(psf::PSFModel, pixel_size::Real)
+    to_pixel_units(psf::PSFModel, pixel_size_x::Real, pixel_size_y::Real)
 
 Convert PSF lateral widths from microns to pixels for kernel computation.
+
+`fit` and `generate_roi_batch` call the first form on a camera with square pixels and the
+second on any other. A model without a method for the second form is refused there with an
+`ArgumentError`.
 
 User-facing PSF models store spatial calibration parameters in microns.
 Only lateral widths are converted; astigmatic z, γ and d remain in microns,
@@ -254,6 +281,7 @@ and Ax, Ay, Bx and By are dimensionless.
 # Arguments
 - `psf`: PSF model with spatial calibration parameters in microns
 - `pixel_size`: Camera pixel size in microns
+- `pixel_size_x`, `pixel_size_y`: Its sizes along x and y, where they differ
 
 # Returns
 PSF model with lateral widths converted to pixels
@@ -274,11 +302,30 @@ end
 to_pixel_units(psf::GaussianXYNBS{T}, pixel_size::Real) where {T} = psf
 to_pixel_units(psf::GaussianXYNBSXSY{T}, pixel_size::Real) where {T} = psf
 
-function to_pixel_units(psf::AstigmaticXYZNB{T}, pixel_size::Real) where {T}
-    px = T(pixel_size)
+to_pixel_units(psf::AstigmaticXYZNB, pixel_size::Real) =
+    to_pixel_units(psf, pixel_size, pixel_size)
+
+# Pixels that are not square
+function to_pixel_units(psf::PSFModel, pixel_size_x::Real, pixel_size_y::Real)
+    throw(
+        ArgumentError(
+            "the camera's pixels are $pixel_size_x x $pixel_size_y µm, and " *
+                "$(nameof(typeof(psf))) converts its widths for square pixels only; define " *
+                "GaussMLE.to_pixel_units(psf, pixel_size_x, pixel_size_y) for it"
+        )
+    )
+end
+to_pixel_units(psf::GaussianXYNB{T}, pixel_size_x::Real, pixel_size_y::Real) where {T} =
+    GaussianXYNBRect{T}(psf.σ / T(pixel_size_x), psf.σ / T(pixel_size_y))
+to_pixel_units(::GaussianXYNBS{T}, pixel_size_x::Real, pixel_size_y::Real) where {T} =
+    GaussianXYNBSRect{T}(pixel_size_x / pixel_size_y)
+to_pixel_units(psf::GaussianXYNBSXSY, pixel_size_x::Real, pixel_size_y::Real) = psf
+function to_pixel_units(
+        psf::AstigmaticXYZNB{T}, pixel_size_x::Real, pixel_size_y::Real
+    ) where {T}
     return AstigmaticXYZNB{T}(
-        psf.σx₀ / px,  # Lateral width: microns → pixels
-        psf.σy₀ / px,  # Lateral width: microns → pixels
+        psf.σx₀ / T(pixel_size_x),  # Lateral width: microns → pixels
+        psf.σy₀ / T(pixel_size_y),  # Lateral width: microns → pixels
         psf.Ax,        # Dimensionless
         psf.Ay,        # Dimensionless
         psf.Bx,        # Dimensionless

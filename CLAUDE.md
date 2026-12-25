@@ -283,7 +283,7 @@ The kernel uses the Fisher matrix for both optimization and uncertainty estimati
      from the kernel) means F is singular to working precision. The Float32 accumulation
      over the box's pixels perturbs the entries of G by about that much, so a smaller
      pivot of a real matrix cannot be told from an exactly singular one (a tolerance of
-     `N * eps(T)` passes a simulated ROI, which then reports σ_x = 72 nm). There is no LU
+     `N * eps(T)` passes a simulated ROI, which then reports σ_x = 40 nm). There is no LU
      fallback, because F is positive semidefinite by construction and LU there only turns
      rounding into a number. Failed inversion: a `F_kk` that is not positive and finite, a failed Cholesky, or an inverse
      diagonal entry that is not positive and finite (no `max(0, ...)` on a variance).
@@ -292,8 +292,12 @@ The kernel uses the Fisher matrix for both optimization and uncertainty estimati
      x or y (and z for AstigmaticXYZNB and SplinePSFModel) ended exactly on a lower or
      upper bound of the constraints the kernel used did not localize an emitter inside the
      allowed region: its uncertainties are `Inf` and covariances zero too; parameters,
-     log-likelihood and p-value are unchanged. A parameter the caller holds fixed
-     (`lower == upper`) is not a bound hit
+     log-likelihood and p-value are unchanged. The same holds for a fitted width
+     (`_width_indices`: GaussianXYNBS, GaussianXYNBSXSY) on its bound. A parameter the
+     caller holds fixed (`lower == upper`) is not a bound hit
+   - A parameter held fixed is known: the kernel replaces its row and column of the Fisher
+     matrix by the identity's (`_hold_rows`) before the inversion and reports 0 for it, and
+     `_n_fitted` leaves it out of the p-value's degrees of freedom
    - Off-diagonal correlations matter for CRLB
 
 **SIGN CONVENTION** (unified_kernel.jl): the gradient is of the log-likelihood (ascent), and
@@ -321,6 +325,14 @@ tolerance (a positive pivot passes, a NaN pivot is not caught there); the invers
 tolerance check. The Fisher matrix goes through `_invert_fisher(F, n_pixels)`, which scales
 it to a unit diagonal first and factors it with tolerance `n_pixels * eps(T)`; a NaN pivot
 ends as a failed inversion through the check on the inverse diagonal.
+
+#### Pixels That Are Not Square
+
+`_model_for_camera` calls `to_pixel_units(model, px)` when the camera's two pixel sizes agree
+to 1e-4 and `to_pixel_units(model, px_x, px_y)` otherwise. There GaussianXYNB and
+GaussianXYNBS become the internal `GaussianXYNBRect` and `GaussianXYNBSRect`, evaluated as
+GaussianXYNBSXSY with one width per axis; the fitted width of GaussianXYNBS (start, limits,
+result) is in x pixels.
 
 #### Astigmatic Model Unit Convention
 

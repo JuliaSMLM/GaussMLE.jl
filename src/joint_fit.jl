@@ -8,6 +8,7 @@ _joint_only() = throw(
     )
 )
 to_pixel_units(::JointSplinePSFModel, args...) = _joint_only()
+to_pixel_units(::JointSplinePSFModel, ::Real, ::Real) = _joint_only()
 _model_for_camera(::JointSplinePSFModel, camera) = _joint_only()
 _array_fit_pixel_size(::JointSplinePSFModel) = _joint_only()
 
@@ -143,7 +144,7 @@ function fit(batches::Tuple{ROIBatch, ROIBatch}, fitter::GaussMLEConfig)
     )
 
     # Pearson statistic over both images' pixels
-    pvalues = _gof_pvalues(chi2, 2 * box_size^2 - n_params)
+    pvalues = _gof_pvalues(chi2, 2 * box_size^2 - _n_fitted(fitter.constraints, n_params))
     loc_result = create_localization_result(
         results, uncertainties, covariances, pvalues, batch1, model
     )
@@ -195,10 +196,7 @@ function to_emitter(
         track_id::Int = 0,
         id::Int = idx
     ) where {T}
-    # the pixel size the registration and the tables used (`_model_for_cameras`)
-    e = _to_emitter_xyznb(
-        result, idx, camera; dataset, track_id, id, pixel_size = _mean_pixel_size(camera)
-    )
+    e = _to_emitter_xyznb(result, idx, camera; dataset, track_id, id)
     return Emitter3DFitJoint{T}(
         e.x, e.y, e.z, e.photons, e.bg, e.σ_x, e.σ_y, e.σ_z, e.σ_xy, e.σ_xz, e.σ_yz,
         e.σ_photons, e.σ_bg, e.pvalue, e.frame, e.dataset, e.track_id, e.id,

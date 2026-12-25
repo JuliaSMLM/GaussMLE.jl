@@ -22,8 +22,9 @@ psf = GaussianXYNBS()
 # Create fitter
 fitter = GaussMLEConfig(psf_model = psf)
 
-# Fit data
-data = rand(Float32, 11, 11, 100)
+# Fit data (simulated spots of 0.13 μm width)
+camera = IdealCamera(0:1023, 0:1023, 0.1)  # 100nm pixels
+data = generate_roi_batch(camera, psf; n_rois = 100, roi_size = 11)
 smld, info = fit(data, fitter)
 
 # Access fitted PSF width from emitters (Emitter2DFitSigma type)
@@ -44,7 +45,8 @@ println("=== PSF Width Fitting Example ===\n")
 
 # Generate synthetic data
 n_rois = 100
-data = rand(Float32, 11, 11, n_rois)
+camera = IdealCamera(0:1023, 0:1023, 0.1)  # 100nm pixels
+data = generate_roi_batch(camera, GaussianXYNBS(); n_rois, roi_size = 11)
 
 # Create variable-sigma fitter
 fitter = GaussMLEConfig(
@@ -100,8 +102,8 @@ The `GaussianXYNBS` model returns `Emitter2DFitSigma` emitters with these fields
 | `σ_xy` | Position covariance (off-diagonal of Fisher matrix inverse) | microns² |
 | `σ_photons` | Signal uncertainty | photons (IdealCamera), electrons (sCMOS) |
 | `σ_bg` | Background uncertainty | photons/pixel (IdealCamera), electrons/pixel (sCMOS) |
-| `σ_σ` | **PSF width uncertainty** | microns |
-| `pvalue` | Goodness-of-fit p-value (Pearson χ² statistic, df = n_pixels - n_params) | 0-1 |
+| `σ_σ` | **PSF width uncertainty**; `Inf`, like every uncertainty, for a fit on a width or position bound | microns |
+| `pvalue` | Goodness-of-fit p-value (Pearson χ² statistic, df = pixels − fitted parameters) | 0-1 |
 | `frame` | Frame number | integer |
 
 ## Quality Control with PSF Width
@@ -132,6 +134,29 @@ println("\nValid localizations (sigma in expected range):")
 println("  $(length(valid.emitters)) / $(length(smld.emitters))")
 ```
 
+### A Width on Its Limit
+
+The fitted width is held between 0.3 and 5 pixels. A fit that ends on either limit did not
+measure a width: a spot of 0.6 μm width on 0.1 μm pixels comes back as 0.5 μm. Its uncertainties
+are all `Inf`, so a filter on any of them removes it. Boxes without a spot end there often: of
+4,000 simulated boxes holding only background, 51 % did, and none of 4,000 with a spot of 150
+photons on a background of 5 did.
+
+```julia
+at_limit = count(e -> !isfinite(e.σ_σ), smld.emitters)
+measured = @filter(smld, σ_σ < 0.02)  # leaves out Inf
+```
+
+To measure wider spots, raise the limit (and use a box that holds the spot):
+
+```julia
+bounds = GaussMLE.default_constraints(GaussianXYNBS(), 21)  # the ROI size
+upper = collect(bounds.upper)
+upper[5] = 10                                               # the width, in pixels
+constraints = GaussMLE.ParameterConstraints{5}(bounds.lower, upper, bounds.max_step)
+fitter = GaussMLEConfig(; psf_model = GaussianXYNBS(), constraints)
+```
+
 ## Comparing Fixed vs Variable PSF Models
 
 ```julia
@@ -139,7 +164,8 @@ using GaussMLE
 using Statistics
 
 # Same data, two models
-data = rand(Float32, 11, 11, 1000)
+camera = IdealCamera(0:1023, 0:1023, 0.1)  # 100nm pixels
+data = generate_roi_batch(camera, GaussianXYNBS(); n_rois = 1000, roi_size = 11)
 
 # Fixed PSF model
 fitter_fixed = GaussMLEConfig(psf_model = GaussianXYNB(0.13f0))
@@ -235,14 +261,16 @@ sigma_sigma_y = [e.σ_σy for e in smld.emitters]  # Uncertainty in fitted σy
 If fitted PSF widths are unreasonable:
 
 ```julia
-# Check for extreme values
+# Check for extreme values in the result of a GaussianXYNBS fit
 sigmas = [e.σ for e in smld.emitters]
 
 extreme_low = count(s -> s < 0.05, sigmas)   # < 50nm
-extreme_high = count(s -> s > 0.5, sigmas)   # > 500nm
+extreme_high = count(s -> s > 0.4, sigmas)   # > 400nm
+at_limit = count(e -> !isfinite(e.σ_σ), smld.emitters)  # on a bound: no width measured
 
 println("Extreme low sigma: $extreme_low")
 println("Extreme high sigma: $extreme_high")
+println("Without a measured width: $at_limit")
 
 if extreme_low + extreme_high > length(sigmas) * 0.1
     println("Warning: >10% of fits have extreme PSF widths")

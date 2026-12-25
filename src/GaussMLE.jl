@@ -18,6 +18,7 @@ using StaticArrays: StaticArrays, @SVector, SMatrix, SVector
 using LinearAlgebra: LinearAlgebra
 using SpecialFunctions: SpecialFunctions
 using SMLMData: SMLMData
+using SMLMCore: get_pixel_sizes
 using Random: Random
 using PrecompileTools: @compile_workload, @setup_workload
 using Distributions: Chisq, ccdf, Poisson  # Only import what we need

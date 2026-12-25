@@ -135,8 +135,7 @@ function to_emitter(
         track_id::Int = 0,
         id::Int = idx
     ) where {T}
-    pixel_size_x = camera.pixel_edges_x[2] - camera.pixel_edges_x[1]
-    pixel_size_y = camera.pixel_edges_y[2] - camera.pixel_edges_y[1]
+    pixel_size_x, pixel_size_y = get_pixel_sizes(camera)
 
     # Convert to microns (using camera origin for proper coordinate mapping)
     # Position x=1.0 means center of pixel 1, which is at pixel_edges[1] + pixel_size/2
@@ -181,8 +180,7 @@ function to_emitter(
         track_id::Int = 0,
         id::Int = idx
     ) where {T}
-    pixel_size_x = camera.pixel_edges_x[2] - camera.pixel_edges_x[1]
-    pixel_size_y = camera.pixel_edges_y[2] - camera.pixel_edges_y[1]
+    pixel_size_x, pixel_size_y = get_pixel_sizes(camera)
 
     # Convert to microns (using camera origin for proper coordinate mapping)
     # Position x=1.0 means center of pixel 1, which is at pixel_edges[1] + pixel_size/2
@@ -230,8 +228,7 @@ function to_emitter(
         track_id::Int = 0,
         id::Int = idx
     ) where {T}
-    pixel_size_x = camera.pixel_edges_x[2] - camera.pixel_edges_x[1]
-    pixel_size_y = camera.pixel_edges_y[2] - camera.pixel_edges_y[1]
+    pixel_size_x, pixel_size_y = get_pixel_sizes(camera)
 
     # Convert to microns (using camera origin for proper coordinate mapping)
     # Position x=1.0 means center of pixel 1, which is at pixel_edges[1] + pixel_size/2
@@ -292,13 +289,9 @@ function _to_emitter_xyznb(
         camera::SMLMData.AbstractCamera;
         dataset::Int,
         track_id::Int,
-        id::Int,
-        pixel_size = (
-            camera.pixel_edges_x[2] - camera.pixel_edges_x[1],
-            camera.pixel_edges_y[2] - camera.pixel_edges_y[1],
-        )
+        id::Int
     ) where {T}
-    pixel_size_x, pixel_size_y = pixel_size
+    pixel_size_x, pixel_size_y = get_pixel_sizes(camera)
 
     # Convert x,y to microns (using camera origin for proper coordinate mapping)
     # Position x=1.0 means center of pixel 1, which is at pixel_edges[1] + pixel_size/2
@@ -365,8 +358,8 @@ function to_smld(
             for i in 1:result.n_fits
     ]
 
-    # Determine frame range
-    n_frames = maximum(result.frame_indices)
+    # Determine frame range (0 for an empty batch)
+    n_frames = maximum(result.frame_indices; init = Int32(0))
 
     # Add fitting metadata
     metadata["psf_model"] = string(typeof(result.psf_model))

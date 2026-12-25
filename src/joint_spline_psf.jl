@@ -166,7 +166,7 @@ end
 # The model for the two cameras the views were recorded on: each view's table at its
 # camera's pixel size, and the registration in camera pixels. One pixel size per camera
 # axis serves the tables, the registration and the output positions
-# (`_uniform_pixel_grid`, `_mean_pixel_size`): a table at one size and a registration at
+# (`get_pixel_sizes`): a table at one size and a registration at
 # another would place the emitter differently in the two. Camera microns of pixel
 # centre c (1-based) are e + (c - 1/2) p, e the camera's first pixel edge and p its pixel
 # size, per axis; with X2 = A X1 + t in microns, c2 = P2^-1 A P1 c1 + P2^-1 (A e1 + t - e2)
@@ -201,15 +201,11 @@ end
 # places every pixel of both cameras at edge + (index - 1/2) * pixel size, so edges that
 # are not evenly spaced (to 1 % of a pixel anywhere on the sensor, plus the precision of
 # the stored edges) are refused: the
-# registration would be applied at the wrong camera positions. The pixel size is the mean
-# over the sensor: the first pixel's width alone carries the rounding of Float32 edges far
-# from zero, which would add up across the sensor.
+# registration would be applied at the wrong camera positions.
 function _uniform_pixel_grid(camera, view::Int)
-    axis(edges, name) = begin
-        n = length(edges) - 1
-        e = Float64(first(edges))
-        p = (Float64(last(edges)) - e) / n
-        (n >= 1 && isfinite(e) && isfinite(p) && p > 0) || throw(
+    axis(edges, size, name) = begin
+        e, p = Float64(first(edges)), Float64(size)
+        (isfinite(e) && isfinite(p) && p > 0) || throw(
             ArgumentError("view $view's camera has no positive finite $name pixel size")
         )
         # an edge is stored to the precision of its type at its magnitude
@@ -225,18 +221,10 @@ function _uniform_pixel_grid(camera, view::Int)
         end
         (e, p)
     end
-    ex, px = axis(camera.pixel_edges_x, "x")
-    ey, py = axis(camera.pixel_edges_y, "y")
+    size_x, size_y = get_pixel_sizes(camera)
+    ex, px = axis(camera.pixel_edges_x, size_x, "x")
+    ey, py = axis(camera.pixel_edges_y, size_y, "y")
     return SVector(ex, ey), SVector(px, py)
-end
-
-# A camera's mean pixel size per axis (x, y) in its edges' own type: the pixel size of
-# `_uniform_pixel_grid`, for the conversion of fitted positions to microns.
-function _mean_pixel_size(camera)
-    ex, ey = camera.pixel_edges_x, camera.pixel_edges_y
-    return (
-        (last(ex) - first(ex)) / (length(ex) - 1), (last(ey) - first(ey)) / (length(ey) - 1),
-    )
 end
 
 # Pairs away from the sensor edges needed before the median offset of a batch is judged

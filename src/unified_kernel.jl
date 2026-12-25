@@ -136,12 +136,16 @@ end
 end
 
 # Model-specific initialization
-@inline function simple_initialize(roi, box_size::Int, ::GaussianXYNB{T}) where {T}
+@inline function simple_initialize(
+        roi, box_size::Int, ::Union{GaussianXYNB{T}, GaussianXYNBRect{T}}
+    ) where {T}
     (x, y, photons, bg) = simple_initialize_common(roi, box_size, T)
     return SVector{4, T}(x, y, photons, bg)
 end
 
-@inline function simple_initialize(roi, box_size::Int, ::GaussianXYNBS{T}) where {T}
+@inline function simple_initialize(
+        roi, box_size::Int, ::Union{GaussianXYNBS{T}, GaussianXYNBSRect{T}}
+    ) where {T}
     (x, y, photons, bg) = simple_initialize_common(roi, box_size, T)
     return SVector{5, T}(x, y, photons, bg, T(1.3))
 end
@@ -282,23 +286,40 @@ const _LM_GAIN_TOL = 1.0e-4
     return θ, stopped
 end
 
+# The start θ0 with its z halved toward 0 until both width polynomials are positive there
+# (`_width_factor`): from a z without a width no step leads anywhere, since the model has no
+# derivatives. A start with widths is returned as it is.
+@inline function _start_with_width(psf::AstigmaticXYZNB{T}, θ0, constraints) where {T}
+    lower, upper = constraints.lower[3], constraints.upper[3]
+    z = clamp(θ0[3], lower, upper)
+    for _ in 1:10
+        αx = compute_alpha(z - psf.γ, psf.Ax, psf.Bx, psf.d)
+        αy = compute_alpha(z + psf.γ, psf.Ay, psf.By, psf.d)
+        αx > zero(T) && αy > zero(T) && break
+        z = clamp(z / 2, lower, upper)
+    end
+    return Base.setindex(θ0, z, 3)
+end
+
 # AstigmaticXYZNB: a fit climbs to the maximum of the basin it starts in, and the
 # likelihood of an astigmatic PSF has a second maximum near the mirrored z, where the two
 # widths swap. With weak astigmatism (a focal offset small against the depth scale) a few
 # percent of in-range fits ended there, z of the wrong sign, flagged converged. So the fit
 # runs a second time from the first fit's end point with z negated and keeps the higher
-# objective (the first on a tie). It costs a second fit per ROI.
+# objective (the first on a tie). It costs a second fit per ROI. Each start is moved to a z
+# where the calibration has a width (`_start_with_width`).
 @inline function _optimize(
         roi, box_size::Int, psf_model::AstigmaticXYZNB{T}, camera_model, variance_map,
         corner_x, corner_y, constraints, iterations::Int, θ0
     ) where {T}
     θ1, obj1, _, stopped1 = _lm_fit(
         roi, box_size, psf_model, camera_model, variance_map, corner_x, corner_y,
-        constraints, iterations, θ0
+        constraints, iterations, _start_with_width(psf_model, θ0, constraints)
     )
     θ2, obj2, _, stopped2 = _lm_fit(
         roi, box_size, psf_model, camera_model, variance_map, corner_x, corner_y,
-        constraints, iterations, Base.setindex(θ1, -θ1[3], 3)
+        constraints, iterations,
+        _start_with_width(psf_model, Base.setindex(θ1, -θ1[3], 3), constraints)
     )
     return obj2 > obj1 ? (θ2, stopped2) : (θ1, stopped1)
 end
@@ -345,10 +366,10 @@ end
     chi2_sum, H = acc
     # variance = model + readout variance (zero for IdealCamera)
     variance = model + v
-    # Pearson statistic (d - mu)^2 / variance, for both cameras
-    if variance > zero(T)
-        chi2_sum += (d - model)^2 / variance
-    end
+    # Pearson statistic (d - mu)^2 / variance, for both cameras. A pixel without variance adds
+    # nothing (d - d is 0), but a NaN or infinite value always reaches the sum, which
+    # `_mark_unfitted!` looks for.
+    chi2_sum += variance <= zero(T) ? d - d : (d - model)^2 / variance
     # Fisher Information Matrix (for CRLB) - need full matrix here, over the pixels the
     # fit's own Fisher matrix uses (for sCMOS that includes a pixel whose expected count is
     # zero, which the read-noise variance still makes informative)
@@ -626,14 +647,16 @@ end
 
     # Invert the Fisher matrix for uncertainties (CRLB); a matrix singular to working
     # precision, or a parameter with no Fisher information, gives infinite uncertainties
-    # and zero covariances.
-    ok, H_inv = _invert_fisher(H, _fit_pixels(box_size, psf_model))
+    # and zero covariances. A parameter the caller holds fixed (equal bounds) is known, not
+    # estimated: the bound is that of the others alone, and its own uncertainty is 0.
+    fixed = constraints.lower .== constraints.upper
+    ok, H_inv = _invert_fisher(_hold_rows(H, fixed), _fit_pixels(box_size, psf_model))
     # Off-diagonal: covariances[1,idx] = σ_xy (all models), covariances[2,idx] = σ_xz and
     # covariances[3,idx] = σ_yz (3D only, zero otherwise)
     has_z = _has_axial_position(typeof(psf_model))
     @inbounds for k in 1:N
         results[k, idx] = θ[k]
-        uncertainties[k, idx] = ok ? sqrt(H_inv[k, k]) : T(Inf)
+        uncertainties[k, idx] = !ok ? T(Inf) : fixed[k] ? zero(T) : sqrt(H_inv[k, k])
     end
     @inbounds covariances[1, idx] = ok ? H_inv[1, 2] : zero(T)
     @inbounds covariances[2, idx] = ok && has_z ? H_inv[1, 3] : zero(T)
