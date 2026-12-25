@@ -135,11 +135,12 @@ function validate_roibatch_fitting(
     function compute_param_stats(
             fitted, true_vals, uncertainties, name; bias_tol = bias_tol, std_tol = std_tol,
         )
-        errors = fitted .- true_vals
+        measured = isfinite.(uncertainties)  # both sides of the ratio over the same fits
+        errors = (fitted .- true_vals)[measured]
         bias = mean(errors)
         empirical_std = std(errors)
-        mean_reported_std = mean(uncertainties[isfinite.(uncertainties)])
-        std_ratio = empirical_std / mean_reported_std
+        rms_reported_std = sqrt(mean(abs2, uncertainties[measured]))
+        std_ratio = empirical_std / rms_reported_std
 
         bias_pass = abs(bias) < bias_tol
         std_pass = abs(1.0f0 - std_ratio) < std_tol
@@ -154,7 +155,7 @@ function validate_roibatch_fitting(
 
         return (
             bias = bias, empirical_std = empirical_std,
-            mean_reported_std = mean_reported_std,
+            rms_reported_std = rms_reported_std,
             std_ratio = std_ratio, bias_pass = bias_pass, std_pass = std_pass,
             overall_pass = bias_pass && std_pass,
         )

@@ -29,7 +29,8 @@ end
     to_electrons(data_adu, camera, x_corners, y_corners)
 
 Convert ROI data from ADU to electrons using per-pixel camera calibration.
-Extracts calibration values at correct sensor positions using corner coordinates.
+Extracts calibration values at correct sensor positions using corner coordinates. A pixel whose
+gain is not finite and positive has no count in electrons: it becomes `NaN`.
 """
 function to_electrons(
         data_adu::AbstractArray{T, 3}, camera, x_corners::AbstractVector,
@@ -60,8 +61,8 @@ function to_electrons(
                 gain_val = camera.gain isa Real ? camera.gain : camera.gain[cam_y, cam_x]
 
                 # Convert ADU → electrons
-                data_electrons[i, j, roi_idx] = (data_adu[i, j, roi_idx] - offset_val) *
-                    gain_val
+                data_electrons[i, j, roi_idx] = _good_gain(gain_val) ?
+                    (data_adu[i, j, roi_idx] - offset_val) * gain_val : NaN32
             end
         end
     end

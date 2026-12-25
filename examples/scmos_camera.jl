@@ -22,11 +22,6 @@ n_rois = 100
 sensor_size = 64
 x_corners = rand(Int32(1):Int32(sensor_size - roi_size + 1), n_rois)
 y_corners = rand(Int32(1):Int32(sensor_size - roi_size + 1), n_rois)
-frame_indices = ones(Int32, n_rois)
-
-# Create data with spatially varying noise
-# (simulates sCMOS pixel-dependent readout noise)
-data = zeros(Float32, roi_size, roi_size, n_rois)
 variance_map = zeros(Float32, sensor_size, sensor_size)
 
 # Create realistic variance pattern
@@ -43,34 +38,27 @@ camera = SCMOSCamera(
     sensor_size, sensor_size, 0.1f0, sqrt.(variance_map); offset = 0.0f0, gain = 1.0f0
 )
 
-# Generate data with varying noise
-for k in 1:n_rois
-    for i in 1:roi_size, j in 1:roi_size
-        # Signal: Gaussian blob
-        signal = 100.0f0 * exp(-((i - 5.5f0)^2 + (j - 5.5f0)^2) / (2 * 1.3f0^2))
-        background = 10.0f0
-
-        # Noise: Poisson + pixel-dependent readout
-        mean_val = signal + background
-        cam_y = i + y_corners[k] - 1
-        cam_x = j + x_corners[k] - 1
-        noise_std = sqrt(mean_val + variance_map[cam_y, cam_x])
-
-        data[i, j, k] = mean_val + randn(Float32) * noise_std
-    end
-end
+# One spot of 1,000 photons and 130 nm width in the center of each ROI, on a background of 10:
+# Poisson counts plus Gaussian read noise of each pixel's own size
+true_params = repeat(Float32[6, 6, 1000, 10], 1, n_rois)  # x, y, photons, background
+batch = generate_roi_batch(
+    camera, GaussianXYNB(0.13f0);
+    true_params, roi_size, corners = permutedims([x_corners y_corners])
+)
+data = batch.data
 
 println("  Generated $n_rois ROIs with sCMOS-like noise")
 println("  Variance map range: $(round(minimum(variance_map), digits = 2)) - \
     $(round(maximum(variance_map), digits = 2))")
 
-# Fit WITHOUT sCMOS model (ignores pixel-dependent variance)
+# Fit WITHOUT sCMOS model (ignores pixel-dependent variance). `fit` warns: read noise leaves a
+# few negative counts, which this camera model cannot give.
 println("\n--- Fit 1: Ideal Camera (Poisson noise only) ---")
 fitter_ideal = GaussMLEConfig(
     psf_model = GaussianXYNB(0.13f0)
 )
 ideal_camera = IdealCamera(sensor_size, sensor_size, 0.1f0)
-ideal_batch = ROIBatch(data, x_corners, y_corners, frame_indices, ideal_camera)
+ideal_batch = ROIBatch(data, x_corners, y_corners, batch.frame_indices, ideal_camera)
 smld_ideal, info_ideal = fit(ideal_batch, fitter_ideal)
 x_ideal = [e.x for e in smld_ideal.emitters]
 σ_ideal = [e.σ_x for e in smld_ideal.emitters]
@@ -84,7 +72,6 @@ fitter_scmos = GaussMLEConfig(
 )
 
 # Camera readnoise supplies the full-sensor variance map at each ROI's corners.
-batch = ROIBatch(data, x_corners, y_corners, frame_indices, camera)
 smld_scmos, info_scmos = fit(batch, fitter_scmos)
 x_scmos = [e.x for e in smld_scmos.emitters]
 σ_scmos = [e.σ_x for e in smld_scmos.emitters]

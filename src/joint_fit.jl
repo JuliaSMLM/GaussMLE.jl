@@ -21,29 +21,25 @@ _joint_camera_kind(::SMLMData.SCMOSCamera) = Val(true)
 _joint_camera_kind(::SMLMData.IdealCamera) = Val(false)
 _joint_camera_kind(camera) = throw(ArgumentError("unsupported camera type $(typeof(camera))"))
 
-# View `view`'s data for the kernel, `(data, variance_map)`: raw counts for an IdealCamera
-# (Poisson; the map is unused), electrons and the read-noise variance map for an
-# SCMOSCamera (the ROIs lie on the camera: `_validate_pair_geometry`). The gain must be
-# finite and positive (a zero gain makes every count zero), and the counts the kernel gets
-# must be finite: a non-finite offset, or a count beyond Float32, would otherwise come back
-# as a fit.
+# View `view`'s data for the kernel, `(data, variance_map, masked)`: raw counts for an
+# IdealCamera (Poisson; the map is unused), electrons and the read-noise variance map for an
+# SCMOSCamera (the ROIs lie on the camera: `_validate_pair_geometry`), and the number of pixels
+# without a calibration in each ROI, or `nothing` (`_mask_uncalibrated!`). The counts the kernel
+# gets must be finite: one beyond Float32 would otherwise come back as a fit.
 function _joint_view_data(batch::ROIBatch, view::Int)
     data = batch.data
     validate_fit_input(data)
     box = size(data, 1)
     camera = batch.camera
     if camera isa SMLMData.SCMOSCamera
-        all(g -> isfinite(g) && g > zero(g), camera.gain) || throw(
-            ArgumentError(
-                "view $view: the camera gain must be finite and positive (e-/ADU) at " *
-                    "every pixel"
-            )
-        )
+        _validate_calibration(camera, "view $view's camera")
         variance_map = extract_variance_map(camera, Float32)
         electrons = to_electrons(data, camera, batch.x_corners, batch.y_corners)
+        masked = _mask_uncalibrated!(electrons, variance_map, batch)
         counts = convert(Array{Float32, 3}, electrons)
     else
         variance_map = zeros(Float32, box, box)
+        masked = nothing
         counts = convert(Array{Float32, 3}, data)
     end
     k = findfirst(!isfinite, counts)
@@ -54,7 +50,7 @@ function _joint_view_data(batch::ROIBatch, view::Int)
                 "data and the camera's offset and gain must give finite counts"
         )
     )
-    return counts, variance_map
+    return counts, variance_map, masked
 end
 
 """
@@ -70,9 +66,10 @@ corners place its ROIs on its own camera, whose calibration applies to its pixel
 cameras must be of one type (`IdealCamera` or `SCMOSCamera`) with evenly spaced pixel
 edges. The corners enter the fit, so every ROI must lie on its camera and contain its
 emitter's position, and the pairs must follow the model's registration (see
-[`JointSplinePSFModel`](@ref) for what is refused and what is warned about). A fit whose
-PSF table does not reach every pixel of a ROI that receives light reports infinite
-uncertainties; a second image with zero transmission takes no part in these checks.
+[`JointSplinePSFModel`](@ref) for what is refused and what is warned about). A fit that the
+end of a PSF table inside a ROI that receives light can have shifted by more than half its
+uncertainty reports infinite uncertainties; a second image with zero transmission takes no
+part in these checks.
 
 Returns a `BasicSMLD` of [`Emitter3DFitJoint`](@ref) on `batch1`'s camera, positions in its
 microns, and the fit information (`n_fits` counts pairs). `smld.metadata["pair_offsets_px"]`
@@ -108,8 +105,9 @@ function fit(batches::Tuple{ROIBatch, ROIBatch}, fitter::GaussMLEConfig)
         )
     )
     pair_offsets = _validate_pair_geometry(model, batch1, batch2)
-    data1, map1 = _joint_view_data(batch1, 1)
-    data2, map2 = _joint_view_data(batch2, 2)
+    data1, map1, masked1 = _joint_view_data(batch1, 1)
+    data2, map2, masked2 = _joint_view_data(batch2, 2)
+    masked = masked1 === nothing ? masked2 : masked2 === nothing ? masked1 : masked1 + masked2
 
     n_fits = n1
     box_size = size(data1, 1)
@@ -139,12 +137,14 @@ function fit(batches::Tuple{ROIBatch, ROIBatch}, fitter::GaussMLEConfig)
         fitter; converged
     )
 
-    _mark_uncovered_fits!(
-        uncertainties, covariances, results, psf_pixels, x_corners, y_corners, box_size
+    _drop_masked_fits!(
+        uncertainties, covariances, chi2, converged, masked, 2 * box_size^2
     )
 
     # Pearson statistic over both images' pixels
-    pvalues = _gof_pvalues(chi2, 2 * box_size^2 - _n_fitted(fitter.constraints, n_params))
+    pvalues = _gof_pvalues(
+        chi2, 2 * box_size^2 - _n_fitted(fitter.constraints, n_params), masked
+    )
     loc_result = create_localization_result(
         results, uncertainties, covariances, pvalues, batch1, model
     )

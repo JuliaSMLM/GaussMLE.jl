@@ -165,9 +165,11 @@ function run_single_benchmark(psf_model, device, camera_type)
             errors = fitted .- true_vals
             bias = mean(errors)
             std_dev = std(errors)  # Empirical uncertainty
-            mean_crlb = mean(uncertainty)  # Theoretical uncertainty
+            # Theoretical uncertainty of the pooled errors: the emitters differ in brightness
+            # and width, and errors of different size scatter with the mean of their variances
+            rms_crlb = sqrt(mean(abs2, uncertainty))
 
-            param_stats[name] = (bias = bias, std = std_dev, crlb = mean_crlb)
+            param_stats[name] = (bias = bias, std = std_dev, crlb = rms_crlb)
         end
 
         # Convergence rate: the fits that met the convergence test

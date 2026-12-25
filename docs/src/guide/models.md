@@ -204,6 +204,12 @@ SplinePSF tabulated to at least ±2.29 µm (MicroscopePSFs' `SplinePSF(psf; late
 callable has no grid GaussMLE can check: its default `lateral_range` is 1.5 µm, and it must
 describe the PSF out to `lateral_range` plus one pixel.
 
+An emitter near the edge of its ROI, as at the edge of a sensor, is farther from the opposite
+pixels than the half-diagonal, and pixels beyond the table are fitted as if the PSF were zero
+there. Where the light lost that way can have shifted a fit by more than half its uncertainty, the
+fit reports infinite uncertainties; a PSF that has died away at the end of its table loses nothing.
+A `lateral_range` of `(box + 1) * pixel_size` reaches every position the default bounds allow.
+
 A `PlanePSF` (MicroscopePSFs' plane focused `dz` away) of a SplinePSF keeps the spline's
 grid, and its z range is the spline's shifted by `-dz`. One `SplinePSFModel` fits one PSF
 in one ROI, so a `MultiChannelPSF` is refused: fit each channel with its own model, or fit
@@ -386,8 +392,8 @@ requirement its corners alone cannot show it.
 - a ROI that does not lie on its camera (for an `IdealCamera` too);
 - a pair whose first ROI the registration maps entirely outside its second ROI, so that no
   position is in both;
-- a camera whose pixel edges are not evenly spaced, an sCMOS gain that is not finite and
-  positive, and counts that are not finite after the camera calibration.
+- a camera whose pixel edges are not evenly spaced, and counts that are not finite after the
+  camera calibration. (A pixel whose gain is not finite and positive is left out of the fit.)
 
 `fit` warns, and fits every pair as given, when second ROIs are farther from where the
 registration puts the first ones than two ROIs each placed on the pixel that holds the
@@ -408,10 +414,10 @@ second camera minus the centre of the second ROI. A caller who knows how the ROI
 placed can filter on it with a limit of its own.
 
 A fit reports infinite uncertainties, as a fit on a position bound does, when its emitter
-ends so far from a ROI's centre, in an image that receives light, that some pixel of that
-ROI lies beyond the image's table (zero beyond `lateral_range` plus about one pixel): it
-was fitted with a PSF cut off there. With a box as wide as the table reaches, this includes
-an emitter in the outermost pixels of a sensor.
+ends so near the edge of a ROI, in an image that receives light, that the image's table ends
+inside that ROI (at `lateral_range` plus about one pixel) and the light lost beyond it can have
+shifted the fit by more than half its uncertainty. For a broad PSF in a box as wide as the table
+reaches, this includes an emitter in the outermost pixels of a sensor.
 
 An image with zero transmission holds no light of the emitter. Its table need not reach the
 box, and its ROI is not judged for a cut-off PSF. If it is the second image, its ROI may lie
@@ -494,7 +500,8 @@ accepted and a width bound is not marked:
 - `GaussMLE._photon_background_indices(::MyModel) = (4, 5)`, the positions of the photon
   count and the background. The fit then refuses a negative lower bound on either with an
   `ArgumentError`. Without it a negative one is accepted; where the expected count plus the
-  read-noise variance is negative, the objective is minus infinity, so a fit stays defined.
+  read-noise variance is negative, the objective is minus infinity, so a fit stays defined. A fit
+  whose photon count ends on a bound then also gets infinite uncertainties.
   Bounds in reverse order or NaN, and step limits that are not positive, are refused for every
   model.
 - `GaussMLE._width_indices(::MyModel) = (5,)`, the positions of fitted PSF widths. A fit with
@@ -677,8 +684,11 @@ simulated diffraction spots in focus (1.4 NA, 670 nm, background 10 per pixel), 
 `GaussianXYNB` at the width that fits them best, a cut at 0.01 drops 4 % at 1,000 photons, 31 % at
 2,000 and all at 5,000, although their positions scatter as `σ_x` says. Plot the p-value against
 photons before you cut on it, and prefer cuts on `σ_x`, `photons` and, for `GaussianXYNBS`, the
-fitted width. For the same reason `photons` is the signal of the fitted Gaussian: for these spots 17 %
-less than their own, and 29 % less at 0.2 μm from focus.
+fitted width. With the background held fixed at 1 photon per pixel or less, a cut at 0.01 drops
+2 to 20 % of correct fits (see [Goodness of Fit](@ref)).
+
+Because a real spot is not exactly Gaussian, `photons` is the signal of the fitted Gaussian: for
+these spots 17 % less than their own, and 29 % less at 0.2 μm from focus.
 
 ### Comparing Models
 

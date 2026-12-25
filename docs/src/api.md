@@ -96,8 +96,11 @@ See [SMLMData.jl documentation](https://github.com/JuliaSMLM/SMLMData.jl) for ca
 Matrix input returns `(emitter, info)` for one ROI. Stack or `ROIBatch` input returns `(smld, info)` where `smld` is a `SMLMData.BasicSMLD` containing:
 
 - `emitters::Vector{<:AbstractEmitter}` - Fitted emitter objects (type depends on PSF model)
-- `camera::AbstractCamera` - Camera model used
-- `n_frames::Int` - Number of frames
+- `camera::AbstractCamera` - The `ROIBatch`'s camera. For a stack given as an array it is an
+  `IdealCamera` of the fit's pixel size that only sets the units, also when `variance_map` gave
+  the fit read noise
+- `n_frames::Int` - The highest frame number among the ROIs, not a count of frames: 102 for a block
+  of the two frames 101 and 102
 - `n_datasets::Int` - Number of datasets
 
 ### Emitter Type Dispatch

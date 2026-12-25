@@ -280,8 +280,8 @@ function validate_fitting_results(
         errors = fitted_vals .- true_vals
         bias = mean(errors)
         empirical_std = std(errors)
-        mean_reported_std = mean(fitted_errors)
-        std_ratio = empirical_std / mean_reported_std
+        rms_reported_std = sqrt(mean(abs2, fitted_errors))
+        std_ratio = empirical_std / rms_reported_std
         bias_pass = abs(bias) < bias_tol
         std_pass = abs(1.0 - std_ratio) < std_tol
     else
@@ -289,8 +289,8 @@ function validate_fitting_results(
         errors = fitted_vals .- true_vals
         bias = mean(errors)
         empirical_std = std(errors)
-        mean_reported_std = mean(fitted_errors)
-        std_ratio = empirical_std / mean_reported_std
+        rms_reported_std = sqrt(mean(abs2, fitted_errors))
+        std_ratio = empirical_std / rms_reported_std
         bias_pass = abs(bias) < bias_tol
         std_pass = abs(1.0 - std_ratio) < std_tol
     end
@@ -299,7 +299,7 @@ function validate_fitting_results(
         println("\nParameter: $param_name")
         println("  Bias: $bias (tolerance: ±$bias_tol)")
         println("  Empirical STD: $empirical_std")
-        println("  Mean reported STD: $mean_reported_std")
+        println("  RMS reported STD: $rms_reported_std")
         println("  STD ratio: $std_ratio (should be ≈1.0)")
         println("  Bias test: $(bias_pass ? "PASS" : "FAIL")")
         println("  STD test: $(std_pass ? "PASS" : "FAIL")")
@@ -308,7 +308,7 @@ function validate_fitting_results(
     return (
         bias = bias,
         empirical_std = empirical_std,
-        mean_reported_std = mean_reported_std,
+        rms_reported_std = rms_reported_std,
         std_ratio = std_ratio,
         bias_pass = bias_pass,
         std_pass = std_pass,

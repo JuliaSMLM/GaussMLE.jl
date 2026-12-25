@@ -32,7 +32,7 @@ struct ParameterStats
     std_crlb_ratio::Float32
     bias::Float32
     empirical_std::Float32
-    mean_crlb::Float32
+    rms_crlb::Float32
 end
 
 struct BenchmarkResult
@@ -277,13 +277,16 @@ function run_single_benchmark(config::BenchmarkConfig, warmup::Int, benchmark::I
 
             # For all parameters, calculate errors from true values
             # Both fitted and true_vals are in ROI-pixel coordinates
-            errors = fitted .- true_vals
+            # over the fits that have an uncertainty, both sides of the ratio
+            measured = isfinite.(uncertainty)
+            errors = (fitted .- true_vals)[measured]
             bias = mean(errors)
             empirical_std = std(errors)  # Measure precision (error std), not spread!
-            mean_crlb = mean(uncertainty[isfinite.(uncertainty)])
-            ratio = empirical_std / mean_crlb
+            # Emitters of different precision scatter together with the mean of their variances
+            rms_crlb = sqrt(mean(abs2, uncertainty[measured]))
+            ratio = empirical_std / rms_crlb
 
-            param_stats[name] = ParameterStats(ratio, bias, empirical_std, mean_crlb)
+            param_stats[name] = ParameterStats(ratio, bias, empirical_std, rms_crlb)
         end
 
         # Convergence rate: the fits that met their convergence test

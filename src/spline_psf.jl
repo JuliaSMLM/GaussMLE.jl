@@ -25,7 +25,7 @@ and kernel; the point callable never reaches a kernel.
 `spline` is a point PSF callable `(x, y, z)` in microns. `z_range` is the valid axial range
 in microns; it must be finite, increasing, and at least 0.01 µm wide after inward Float32
 rounding. The fit clamps z into it. Custom z constraints are intersected with `z_range`;
-an empty intersection throws `ArgumentError`.
+an empty intersection, or one of a single z, throws `ArgumentError` (equal bounds hold z fixed).
 
 `starts` is the number of Levenberg-Marquardt starts per ROI before the end start below;
 the fit keeps the one that reaches the highest likelihood. `starts = nothing` (the default)
@@ -61,7 +61,10 @@ check; its default `lateral_range` is 1.5 µm, and it must describe the PSF out 
 (box * pixel_size_y / 2)^2)`: the table ends at `lateral_range` plus one pixel and is zero
 beyond it, so `fit` throws `ArgumentError` for a larger ROI instead of fitting a truncated
 PSF. A 31 px box of 0.1 µm pixels (half-diagonal 2.19 µm) therefore needs a SplinePSF
-tabulated to at least ±2.29 µm. Each component and `lateral_range` must be finite and
+tabulated to at least ±2.29 µm. An emitter near a ROI's edge is farther from the opposite pixels:
+a fit that the end of the table there can have shifted by more than half its uncertainty reports
+`Inf` uncertainties. A `lateral_range` of `(box + 1) * pixel_size` reaches every position the
+default bounds allow. Each component and `lateral_range` must be finite and
 positive before and after Float32 conversion. Construction builds a Float32 table of pixel
 averages using composite two-point Gauss-Legendre quadrature on five sub-intervals per
 axis. Its lateral nodes have spacing `pixel_size_x / 5` and `pixel_size_y / 5`, extending
@@ -145,7 +148,9 @@ step. Default x/y bounds are `[-1,n+2]` ROI pixels for a box of side n; z bounds
 
 # Example
 ```jldoctest
-julia> astig(x, y, z) = exp(-x^2 / (2 * (0.13 + 0.1z)^2) - y^2 / (2 * (0.13 - 0.1z)^2));
+julia> gauss(t, width) = exp(-t^2 / (2 * width^2)) / width;  # the same energy at every width
+
+julia> astig(x, y, z) = gauss(x, 0.13 + 0.1z) * gauss(y, 0.13 - 0.1z);
 
 julia> psf = SplinePSFModel(astig; pixel_size = 0.1, z_range = (-0.5, 0.5))
 SplinePSFModel(pixel_size=(0.1f0, 0.1f0), z_range=(-0.5f0, 0.5f0), starts=4)
@@ -407,7 +412,78 @@ function _validate_psf_box(model::SplinePSFModel{T}, box_size::Integer) where {T
 end
 
 function _model_for_camera(model::SplinePSFModel, camera)
+    _uniform_pixel_grid(camera)  # refuses pixels that are not evenly spaced
     return to_pixel_units(model, get_pixel_sizes(camera)...)
+end
+
+# How far from the emitter, on each axis (µm), the table holds the PSF of a whole pixel: its
+# radius, beyond which `_spline_value_derivatives` returns zero, or, for a PSF tabulated on a
+# grid of its own, half a pixel inside that grid if this is less (a pixel average nearer the
+# grid's edge takes in the zeros beyond it).
+function _table_reach(model::SplinePSFModel)
+    radius = Float64.(model.pixel_psf.lateral_radius)
+    grid = _lateral_reach(model.spline_psf)
+    grid === nothing && return radius
+    return min.(radius, grid .- Float64.(model.pixel_size) ./ 2)
+end
+
+# A fit is marked (`_mark_uncovered_fits!`) when a cut-off PSF can have shifted it by more than
+# this share of its uncertainty. The bound is far from tight: of simulated fits of an aberrated
+# PSF (1,000 and 10,000 photons, tables of 1.1 against 1.8 µm) those below 0.5 were off by at
+# most 0.12 of their uncertainty, and those above by 0.07 to 0.8.
+const _CUT_OFF_LIMIT = 0.5
+
+# The most by which the pixels of a ROI beyond the table can have shifted a parameter of the
+# fit θ = (x, y, z, N, bg), in units of its uncertainty. Expected counts m missing from the
+# model shift the fit by F^-1 J' V^-1 m, which is at most sqrt(sum(m^2 / V)) standard
+# deviations for every parameter (Cauchy-Schwarz). A pixel's m is not known; the PSF where the
+# table ends toward it, the largest of the last three pixels on the way, stands for it, since a
+# PSF falls off outward. `readout(i, j)` is the pixel's read-noise variance.
+function _cut_off_shift(
+        model::SplinePSFModel{T}, θ::SVector{5, T}, box::Int, readout
+    ) where {T}
+    x, y, z, N, bg = Float64.(θ)
+    reach, px = _table_reach(model), Float64.(model.pixel_size)
+    far(c) = max(abs(1 - c), abs(box - c))
+    far(x) * px[1] <= reach[1] && far(y) * px[2] <= reach[2] && return 0.0
+    z_c = clamp(T(z), model.z_range...)
+    total = 0.0
+    for j in 1:box, i in 1:box
+        d = ((j - x) * px[1], (i - y) * px[2])
+        all(abs.(d) .<= reach) && continue
+        psf = 0.0
+        for s in 0:2
+            e = max.(reach .- s .* px, 0.0)
+            at = T.(clamp.(d, .-e, e))
+            psf = max(psf, Float64(model.pixel_psf(at[1], at[2], z_c)))
+        end
+        m = N * psf * Float64(model.px_scale)
+        m > 0 && (total += m^2 / (bg + m + readout(i, j)))
+    end
+    return sqrt(total)
+end
+
+# A fit near a ROI's edge can have pixels of its ROI beyond the table, where the PSF is taken
+# for zero. Where that can have shifted it by more than `_CUT_OFF_LIMIT` of its uncertainty, its
+# uncertainties are set to Inf and its covariances to zero, as for a fit on a position bound, so
+# the result is not mistaken for a localization. A ROI centered on its emitter has no such
+# pixels (the half-diagonal check), and a PSF that has died away where its table ends loses
+# nothing.
+function _mark_uncovered_fits!(
+        uncertainties::Matrix{Float32}, covariances::Matrix{Float32},
+        results::Matrix{Float32}, model::SplinePSFModel{T}, use_scmos, variance_map,
+        x_corners, y_corners, box::Int
+    ) where {T}
+    for k in axes(results, 2)
+        θ = SVector{5, T}(ntuple(i -> T(results[i, k]), 5))
+        readout(i, j) = _readout_variance(
+            use_scmos, zero(T), variance_map, x_corners[k], y_corners[k], i, j
+        )
+        _cut_off_shift(model, θ, box, readout) <= _CUT_OFF_LIMIT && continue
+        uncertainties[:, k] .= Inf32
+        covariances[:, k] .= 0.0f0
+    end
+    return nothing
 end
 
 # Float32 z bounds inside [spline.z_min, spline.z_max] (a spline is zero outside its range).
@@ -812,7 +888,7 @@ const SPLINE_Z_SCAN_STEP = 0.1f0
             best_z, best_ll = z, ll
         end
     end
-    return SVector{5, T}(x, y, best_z, N, bg)
+    return SVector{5, T}(x, y, best_z, N, bg_scan)  # above 0, as simple_initialize_common's
 end
 
 function to_pixel_units(
@@ -914,6 +990,15 @@ function _z_range_constraints(constraints::ParameterConstraints{N}, model) where
     lo = max(constraints.lower[3], model.z_range[1])
     hi = min(constraints.upper[3], model.z_range[2])
     lo <= hi || throw(ArgumentError("custom z constraints do not intersect model.z_range"))
+    # Bounds that only touch the range leave one z, which the kernel would take for a z the
+    # caller knows, with an uncertainty of 0. Equal bounds are the way to hold z.
+    lo < hi || constraints.lower[3] == constraints.upper[3] || throw(
+        ArgumentError(
+            "custom z constraints ($(constraints.lower[3]), $(constraints.upper[3])) meet " *
+                "model.z_range $(model.z_range) only at z = $lo; give an interval that " *
+                "overlaps it, or equal bounds to hold z there"
+        )
+    )
     return ParameterConstraints{N}(
         Base.setindex(constraints.lower, lo, 3), Base.setindex(constraints.upper, hi, 3),
         constraints.max_step

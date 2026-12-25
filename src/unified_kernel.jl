@@ -132,7 +132,9 @@ end
 
     photons = max(total_signal, T(100))
 
-    return (x_init, y_init, photons, bg)
+    # From a background of exactly 0 the fit does not leave 0: a pixel without counts has an
+    # infinite weight there, and the step is 0. (0.01 is default_constraints' lower bound.)
+    return (x_init, y_init, photons, max(bg, T(0.01)))
 end
 
 # Model-specific initialization
@@ -214,6 +216,20 @@ end
     return variance_map[corner_y + i - 1, corner_x + j - 1]
 end
 
+# Expected count given to a pixel that holds counts where the model expects exactly none.
+const _EMPTY_PIXEL_COUNT = 1.0e-6
+
+# Variance of a pixel's count under the model, expected count plus read-noise variance v,
+# which every weight 1 / variance uses. In Float32 the pixel integral of a Gaussian rounds to
+# 0 a few widths from its center, so with a background of 0 the model can expect exactly no
+# counts where the data hold some. That pixel has no weight and its likelihood is 0: left
+# out, it would neither lift the background nor count against the fit. It gets a small
+# expected count instead, `_EMPTY_PIXEL_COUNT`. With a background above 0 no pixel does.
+@inline function _pixel_variance(data::T, model::T, v::T) where {T}
+    w = model + v
+    return w == zero(T) && data > zero(T) ? T(_EMPTY_PIXEL_COUNT) : w
+end
+
 # Objective the Levenberg-Marquardt loop climbs, one pixel, either camera: the
 # Poisson-shifted likelihood (d + v) log(mu + v) - (mu + v) with v the read-noise variance
 # (v = 0: the Poisson log-likelihood). Its gradient (d - mu) / (mu + v) and Fisher
@@ -228,9 +244,11 @@ end
     r = model - data
     w = model + v
     if s > zero(T)
-        # log1p(q) with q = r / s = w / s - 1 > -1 exactly when w > 0
+        # log1p(q) with q = r / s = w / s - 1 > -1 when w > 0, unless w / s is below the
+        # Float32 rounding of 1; a pixel with w = 0 takes the floor of `_pixel_variance`
         q = r / s
-        return q >= -one(T) ? s * log1p(q) - r : T(-Inf)
+        q > -one(T) && return s * log1p(q) - r
+        return w >= zero(T) ? s * log(_pixel_variance(data, model, v) / s) - r : T(-Inf)
     end
     # s = 0 (no counts and no read noise): the limit of s log(mu + v) is 0, also at
     # mu + v = 0 (a fit whose background may be zero), where the product is NaN
@@ -328,7 +346,7 @@ end
 # data d, expected count `model`, its derivatives `dudt` and read-noise variance v.
 @inline function _lm_accumulate(acc, d::T, model::T, dudt, v::T) where {T}
     obj, rounding, g, F = acc
-    var = model + v
+    var = _pixel_variance(d, model, v)
     term = _fit_objective(d, model, v)
     obj += term
     # Scale of the sum's Float32 error (the model's own error, from erf differences, can be
@@ -365,7 +383,7 @@ end
 @inline function _final_accumulate(acc, d::T, model::T, dudt, v::T) where {T}
     chi2_sum, H = acc
     # variance = model + readout variance (zero for IdealCamera)
-    variance = model + v
+    variance = _pixel_variance(d, model, v)
     # Pearson statistic (d - mu)^2 / variance, for both cameras. A pixel without variance adds
     # nothing (d - d is 0), but a NaN or infinite value always reaches the sum, which
     # `_mark_unfitted!` looks for.
