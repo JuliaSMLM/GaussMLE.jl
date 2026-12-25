@@ -40,14 +40,19 @@ fitter = GaussMLEConfig(
 
 ### Preparing Data
 
-GaussMLE expects data as a 3D array with dimensions `(roi_size, roi_size, n_rois)`:
+GaussMLE expects data as a 3D array with dimensions `(roi_size, roi_size, n_rois)`, the first index
+y (row) and the second x (column), in photoelectrons:
 
 ```julia
-# Example: 100 ROIs of 11x11 pixels each
-data = rand(Float32, 11, 11, 100)
+# Example: 100 simulated ROIs of 11x11 pixels each, in place of your own array
+camera = IdealCamera(64, 64, 0.1)  # 100 nm pixels
+data = generate_roi_batch(camera, GaussianXYNB(0.13f0); n_rois = 100, roi_size = 11).data
 ```
 
-For real data, each ROI should contain a single fluorescent emitter centered approximately in the ROI.
+For real data, each ROI should contain a single fluorescent emitter centered approximately in the
+ROI. [Wrapping an Array in ROIBatch](@ref) says how to pass your camera, how to convert its counts
+to photoelectrons, and how to give each ROI its place on the sensor. A plain array, as here, is
+taken as 0.1 μm pixels, and each position is within its own ROI.
 
 ### Fitting the Data
 
@@ -88,9 +93,10 @@ using GaussMLE
 using Statistics
 
 # ROIBatch typically comes from SMLMBoxer.jl (extracts ROIs from raw movie frames)
-# For testing, use generate_roi_batch() or raw arrays:
+# For testing, simulate ROIs with generate_roi_batch():
 println("Generating synthetic data...")
-data = rand(Float32, 11, 11, 100)
+camera = IdealCamera(64, 64, 0.1)  # 100 nm pixels
+data = generate_roi_batch(camera, GaussianXYNB(0.13f0); n_rois = 100, roi_size = 11).data
 
 # Create fitter with PSF model (sigma from PSF calibration)
 println("Creating fitter with 130nm PSF width...")
@@ -194,7 +200,7 @@ println("X range: $(extrema(x_positions)) microns")
 
 ```julia
 # Float32 is faster and sufficient precision
-data = Float32.(your_data)
+data = Float32.(data)
 ```
 
 ### Batch Processing for Large Datasets
@@ -207,24 +213,30 @@ fitter = GaussMLEConfig(
 )
 
 # Fit large dataset
-large_data = rand(Float32, 11, 11, 100_000)
+large_data = generate_roi_batch(camera, GaussianXYNB(0.13f0); n_rois = 100_000).data
 @time smld, info = fit(large_data, fitter)
 ```
 
 ### Timing Comparison
 
+The first two fits of a model in a session compile it, so run them before you time a backend:
+
 ```julia
 using GaussMLE
 
-data = rand(Float32, 11, 11, 10_000)
+camera = IdealCamera(64, 64, 0.1)
+data = generate_roi_batch(camera, GaussianXYNB(0.13f0); n_rois = 10_000).data
+warm_up(fitter) = foreach(_ -> fit(data, fitter), 1:2)
 
 # CPU timing
 fitter_cpu = GaussMLEConfig(backend = :cpu)
+warm_up(fitter_cpu)
 t_cpu = @elapsed fit(data, fitter_cpu)
 println("CPU: $(round(10_000/t_cpu)) fits/second")
 
 # GPU timing (if available)
 fitter_gpu = GaussMLEConfig(backend = :gpu)
+warm_up(fitter_gpu)
 t_gpu = @elapsed fit(data, fitter_gpu)
 println("GPU: $(round(10_000/t_gpu)) fits/second")
 ```
@@ -244,13 +256,14 @@ The ROI should be large enough to capture the full PSF:
 ### Handling Edge Cases
 
 ```julia
-# Keep fits with finite position uncertainties (off the bounds, Fisher matrix invertible)
-# and an acceptable goodness of fit; info.n_converged counts the fits that converged
-good_emitters = filter(
-    e -> isfinite(e.σ_x) && isfinite(e.σ_y) && e.pvalue > 0.01, smld.emitters
-)
-println("Quality fits: $(length(good_emitters)) / $(length(smld.emitters))")
+# Keep fits with finite position uncertainties (off the bounds, Fisher matrix invertible);
+# info.n_converged counts the fits that converged
+good_emitters = filter(e -> isfinite(e.σ_x) && isfinite(e.σ_y), smld.emitters)
+println("Fits with a position: $(length(good_emitters)) / $(length(smld.emitters))")
 ```
+
+Be careful with a cut on `pvalue`: real spots are not exactly Gaussian, so it drops the brightest
+ones first, even where their positions are right. See [Checking Fit Quality](@ref).
 
 ## Next Steps
 

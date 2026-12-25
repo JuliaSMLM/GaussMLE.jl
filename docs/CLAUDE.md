@@ -105,9 +105,9 @@ For complex packages with public/internal separation:
 ## Public API
 
 ```@docs
-GaussMLE.fitstack
-GaussMLE.GaussXyNb
-GaussMLE.GaussXyNbS
+GaussMLE.fit
+GaussMLE.GaussianXYNB
+GaussMLE.GaussianXYNBS
 ```
 
 ## Internal API
@@ -233,7 +233,7 @@ format = Documenter.HTML(
 
 The GaussMLE.jl documentation should cover:
 1. **Theory**: Mathematical background on Gaussian MLE fitting
-2. **Models**: Explanation of GaussXyNb and GaussXyNbS models
+2. **Models**: Explanation of the PSF models
 3. **GPU Support**: How to enable and use GPU acceleration
 4. **sCMOS Support**: Using variance maps for sCMOS cameras
 5. **Performance**: Benchmarking results and optimization tips

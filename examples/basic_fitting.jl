@@ -11,9 +11,10 @@ using Statistics
 
 println("=== Basic Fitting Example ===\n")
 
-# Generate sample data (11×11 pixel ROIs, 100 samples)
+# Simulate 100 ROIs of 11×11 pixels, one spot of 130 nm width in each
 println("Generating synthetic data...")
-data = rand(Float32, 11, 11, 100)
+camera = IdealCamera(64, 64, 0.1)  # 100 nm pixels
+data = generate_roi_batch(camera, GaussianXYNB(0.13f0); n_rois = 100, roi_size = 11).data
 
 # Create fitter with defaults
 println("Creating fitter with default settings...")

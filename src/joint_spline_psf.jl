@@ -109,7 +109,7 @@ zero transmission sets only its own background), and a z scan of the Poisson lik
 the images that receive light (for sCMOS too, as for `SplinePSFModel`; the fit itself uses
 the sCMOS likelihood). Uncertainties are the CRLB from the inverse Fisher matrix, and the p-value is
 the Pearson statistic over both images' pixels against χ² with `2 * box^2 - 6` degrees of
-freedom (all six parameters counted, also when bounds hold some fixed, as for every model).
+freedom, one more for each parameter that equal bounds hold fixed.
 CPU, CUDA and AMDGPU.
 
 The result is a `BasicSMLD` of [`Emitter3DFitJoint`](@ref), positions in the reference

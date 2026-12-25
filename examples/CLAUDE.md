@@ -121,3 +121,6 @@ The examples/ directory currently contains:
 - `scmos_camera.jl` - Calibrated sCMOS `ROIBatch` with full-sensor readnoise
 - `gpu_acceleration.jl` - CPU/GPU comparison with `backend` (CUDA or AMDGPU required)
 - `astigmatic_3d.jl` - Astigmatic 3D fitting
+- `roi_batch_demo.jl` - `ROIBatch` with corners and frames (extended)
+- `full_pipeline.jl` - Simulation, detection with SMLMBoxer and fitting (extended)
+- `comprehensive_comparison.jl` - Every Gaussian model against its CRLB (extended)

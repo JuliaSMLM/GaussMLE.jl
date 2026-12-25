@@ -131,7 +131,7 @@ Use SMLMData's `@filter` macro for quality control:
 ```julia
 using GaussMLE
 
-smld, info = fit(data, fitter)
+smld, info = fit(batch, fitter)
 
 # Filter by precision and photon count
 good = @filter(smld, σ_x < 0.020 && photons > 500)
@@ -150,19 +150,32 @@ In a typical SMLM pipeline, `ROIBatch` comes from SMLMBoxer.jl which detects can
 Raw Movie → SMLMBoxer.jl → ROIBatch → GaussMLE.fit() → BasicSMLD → Analysis
 ```
 
-### Wrapping Raw Data in ROIBatch
+### Wrapping an Array in ROIBatch
 
-If you have raw 3D array data and want proper unit conversion, wrap it in `ROIBatch` with a camera model. This is the recommended approach even for simple cases:
+If you cut the ROIs yourself, wrap the array in a `ROIBatch` with your camera. Three things have
+to be right, because each gives wrong results without an error when it is not:
+
+- **The order of the axes.** The array is `data[row, column, roi]`: the first index is y, the
+  second is x. Images stored `[x, y]` give swapped positions and, in a 3D astigmatic fit, z of the
+  wrong sign with a good p-value. `permutedims(data, (2, 1, 3))` turns them.
+- **The unit of the values.** With an `IdealCamera` they must be photoelectrons,
+  `gain .* (counts .- offset)` with the gain in electrons per count. Camera counts as recorded
+  give wrong photons, backgrounds and p-values, and with only the offset subtracted, wrong
+  uncertainties too. For an sCMOS camera pass the counts as recorded and an `SCMOSCamera` with its
+  offset, gain and read noise: `fit` converts them.
+- **The corners.** `x_corners` and `y_corners` are the column and the row, counted from 1, of each
+  ROI's first pixel on the camera. Positions are in microns from the outer edge of the camera's
+  first pixel, so the center of column `c` is at `(c - 0.5) * pixel_size`.
 
 ```julia
 using GaussMLE
 
-# Your raw data: (roi_size, roi_size, n_rois) Float32 array
-data = rand(Float32, 11, 11, 100)  # 100 ROIs of 11×11 pixels
-n_rois = size(data, 3)
-
 # Camera provides pixel_size for unit conversion
 camera = IdealCamera(0:1023, 0:1023, 0.1)  # 100nm pixels
+
+# In place of your array: 100 simulated ROIs of 11×11 pixels, in photoelectrons, [y, x, roi]
+data = generate_roi_batch(camera, GaussianXYNB(0.13f0); n_rois = 100, roi_size = 11).data
+n_rois = size(data, 3)
 
 # Dummy corners deliberately place all ROIs at the same camera position (1,1)
 batch = ROIBatch(
@@ -194,11 +207,18 @@ using GaussMLE
 # Create camera model (65nm pixels)
 camera = IdealCamera(0:2047, 0:2047, 0.065)
 
+# In place of your ROIs and the corners at which you cut them
+n_rois = 100
+data = generate_roi_batch(camera, GaussianXYNB(0.13f0); n_rois, roi_size = 11).data
+x_corners = rand(Int32(1):Int32(2038), n_rois)
+y_corners = rand(Int32(1):Int32(2038), n_rois)
+frame_indices = ones(Int32, n_rois)
+
 # Create ROIBatch with camera and corner positions
 batch = ROIBatch(
-    data,           # (roi_size, roi_size, n_rois) Float32 array
-    x_corners,      # Vector{Int32} - x position of each ROI on sensor
-    y_corners,      # Vector{Int32} - y position of each ROI on sensor
+    data,           # (roi_size, roi_size, n_rois) Float32 array, [y, x, roi]
+    x_corners,      # Vector{Int32} - column of each ROI's first pixel on the sensor, from 1
+    y_corners,      # Vector{Int32} - row of each ROI's first pixel on the sensor, from 1
     frame_indices,  # Vector{Int32} - frame number for each ROI
     camera          # Camera model
 )
@@ -236,7 +256,6 @@ smld, info = fit(batch, fitter)
 - Use `Float32` data for best performance (native GPU type)
 - For large datasets, GPU acceleration provides significant speedups
 - Choose the simplest PSF model that adequately describes your data
-- Pre-allocate arrays when processing multiple datasets
 
 ## Next Steps
 

@@ -21,12 +21,17 @@ println("=== GPU Acceleration Example ===\n")
 # Generate large dataset
 n_rois = 10_000
 println("Generating large dataset: $n_rois ROIs...")
-data = rand(Float32, 11, 11, n_rois)
+camera = IdealCamera(64, 64, 0.1)  # 100 nm pixels
+data = generate_roi_batch(camera, GaussianXYNB(0.13f0); n_rois, roi_size = 11).data
+
+# The first two fits of a model in a session compile it, so they are not timed
+warm_up(fitter) = foreach(_ -> fit(data, fitter), 1:2)
 
 # CPU fitting
 println("\n--- CPU Fitting ---")
 fitter_cpu = GaussMLEConfig(backend = :cpu)
 println("Running CPU fit...")
+warm_up(fitter_cpu)
 t_cpu = @elapsed begin
     smld_cpu, info_cpu = fit(data, fitter_cpu)
 end
@@ -41,6 +46,7 @@ if gpu_available
     println("\n--- GPU Fitting ---")
     fitter_gpu = GaussMLEConfig(backend = :gpu, batch_size = 5000)
     println("Running GPU fit (batch size: 5000)...")
+    warm_up(fitter_gpu)
     t_gpu = @elapsed begin
         smld_gpu, info_gpu = fit(data, fitter_gpu)
     end

@@ -833,7 +833,8 @@ end
 Fit Gaussian blobs to a stack of ROIs using Maximum Likelihood Estimation.
 
 # Arguments
-- `data::AbstractArray{T,3}`: ROI data as (roi_size, roi_size, n_rois) array
+- `data::AbstractArray{T,3}`: ROI data as (roi_size, roi_size, n_rois) array in
+  photoelectrons; the first index is y (row), the second x (column)
 - `fitter::GaussMLEConfig`: Configured fitter object
 
 # Keyword Arguments
@@ -1153,7 +1154,9 @@ Convenience form of fit() that creates a GaussMLEConfig from keyword arguments.
 Kwargs match GaussMLEConfig fields exactly.
 
 # Arguments
-- `batch::ROIBatch`: Input ROI data with camera calibration
+- `batch::ROIBatch`: Input ROIs with their camera: photoelectrons for an `IdealCamera`, camera
+  counts for an `SCMOSCamera`, whose offset and gain convert them; `batch.data[y, x, roi]`, and
+  corners the 1-based column and row of each ROI's first pixel
 
 # Keyword Arguments
 - `psf_model=GaussianXYNB(0.13f0)`: PSF model to use

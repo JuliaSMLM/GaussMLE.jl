@@ -31,8 +31,9 @@ pool (`JULIA_CUDA_MEMORY_POOL=none`) to the driver; 6.5.1 does.
 ```julia
 using GaussMLE
 
-# Input: ROIBatch from your detection pipeline
-batch = ROIBatch(data, x_corners, y_corners, frames, camera)
+# Input: a ROIBatch from your detection pipeline; here 1,000 simulated ROIs
+camera = IdealCamera(512, 512, 0.1)  # 0.1 μm pixels
+batch = generate_roi_batch(camera, GaussianXYNB(0.13f0); n_rois = 1000)
 
 # Fit: returns (BasicSMLD, GaussMLEFitInfo)
 smld, info = fit(batch, GaussMLEConfig(
@@ -45,6 +46,8 @@ smld, info = fit(batch, GaussMLEConfig(
 # Output: positions and CRLB uncertainties in μm
 smld.emitters[1].x, smld.emitters[1].σ_x
 ```
+
+Your own ROIs go in as `ROIBatch(data, x_corners, y_corners, frames, camera)`, with `data[y, x, roi]` in photoelectrons for an `IdealCamera` (camera counts for an `SCMOSCamera`) and corners counted from 1; the [guide](https://JuliaSMLM.github.io/GaussMLE.jl/dev/guide/getting_started/) has the details.
 
 For complete SMLM workflows (detection + fitting + rendering), see [SMLMAnalysis.jl](https://github.com/JuliaSMLM/SMLMAnalysis.jl).
 
