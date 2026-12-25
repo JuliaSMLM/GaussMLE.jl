@@ -227,7 +227,8 @@ The kernel uses the Fisher matrix for both optimization and uncertainty estimati
    - A pixel with counts where the model expects exactly 0 (a Gaussian's Float32 tail on a
      background of 0) gets an expected count of 1e-6 (`_pixel_variance`), in the objective,
      the gradient, the Fisher matrix and the Pearson statistic; skipped, it would neither
-     lift the background nor lower the p-value
+     lift the background nor lower the p-value. Every start has a background of at least
+     0.01: from exactly 0 the step is 0
    - `_fit_objective` takes the limit `-(mu + v)` when data + read-noise variance is 0
      (else 0 * log(0) = NaN with a zero background) and returns -Inf where `mu + v < 0`
      (never a log of a negative number, which throws on the CPU); variance maps are checked
@@ -302,8 +303,9 @@ The kernel uses the Fisher matrix for both optimization and uncertainty estimati
      and p-value are unchanged. The same holds for the photon count (the first of
      `_photon_background_indices`; an empty ROI ends at 1 photon) and a fitted width
      (`_width_indices`: GaussianXYNBS, GaussianXYNBSXSY) on its bound, and for a spline fit
-     whose table does not reach every pixel of its ROI (`_mark_uncovered_fits!`, one method
-     per spline model). A parameter the
+     that pixels beyond its table can have shifted by more than `_CUT_OFF_LIMIT` = 0.5 of its
+     uncertainty (`_mark_uncovered_fits!`, one method per spline model; `_cut_off_shift` is
+     the bound sqrt(Σ m²/V), m the counts missing from the model). A parameter the
      caller holds fixed (`lower == upper`) is not a bound hit
    - A parameter held fixed is known: the kernel replaces its row and column of the Fisher
      matrix by the identity's (`_hold_rows`) before the inversion and reports 0 for it, and
@@ -373,7 +375,10 @@ The math is dimensionally consistent:
 - `src/interface.jl` - High-level `fit()` API and `GaussMLEConfig` type
 - `src/psf_models.jl` - PSF model definitions (Gaussian, Astigmatic)
 - `src/psf_derivatives.jl` - PSF derivative computations
-- `src/camera_models.jl` - sCMOS calibration helpers (ADU to electrons)
+- `src/camera_models.jl` - sCMOS calibration helpers (ADU to electrons). A pixel whose gain is
+  not finite and positive, or whose offset is not finite, is left out of the fit on the host
+  (`_mask_uncalibrated!` in `src/interface.jl`: variance 1e10, the count of its neighbors for the
+  start, one degree of freedom less), for one and for two images
 - `src/devices.jl` - GPU detection and memory queries, GPU vendor interface; `_gpu_workgroup_size` fixes AMD launches at 64 (an unsized AMDGPU launch of a large batch hung on a Radeon 780M), CUDA sizes its own
 - `src/emitters.jl` - Emitter types (Emitter2DFitGaussMLE, Emitter2DFitSigma, Emitter2DFitSigmaXY, Emitter3DFitGaussMLE, Emitter3DFitJoint)
 - `src/results.jl` - Fit metadata (`GaussMLEFitInfo`)

@@ -132,7 +132,9 @@ end
 
     photons = max(total_signal, T(100))
 
-    return (x_init, y_init, photons, bg)
+    # From a background of exactly 0 the fit does not leave 0: a pixel without counts has an
+    # infinite weight there, and the step is 0. (0.01 is default_constraints' lower bound.)
+    return (x_init, y_init, photons, max(bg, T(0.01)))
 end
 
 # Model-specific initialization

@@ -126,10 +126,11 @@ println("  Fitted: $n_fitted localizations")
 
 # Match localizations to true emitters of the same frame within 0.3 μm, nearest pairs first
 # and each used once: a localization without a partner is a false one, and a second one on
-# the same emitter does not count as another emitter found
+# the same emitter does not count as another emitter found. A fit with infinite uncertainties
+# found no emitter.
 pairs = [
     (hypot(e.x - t.x, e.y - t.y), i, k)
-        for (i, e) in enumerate(smld_output.emitters)
+        for (i, e) in enumerate(smld_output.emitters) if isfinite(e.σ_x)
         for (k, t) in enumerate(emitters_true) if t.frame == e.frame
 ]
 sort!(filter!(p -> p[1] < 0.3, pairs))

@@ -54,54 +54,70 @@ using GaussMLE: StaticArrays.SVector
         end
     end
 
-    @testset "a pixel without a gain gives p = 0 where a ROI covers it" begin
+    @testset "a pixel without a calibration is left out of the fit" begin
         # A gain of 0 gave 0 electrons whatever the pixel recorded, as if it were a dark pixel:
-        # beside a spot it moved the position by twice its uncertainty, with p near 1.
-        corners = Int32[1 40; 1 40]
-        batch = generate_roi_batch(scmos(0.5f0), psf; n_rois = 2, corners, seed = 1)
-        for bad in (NaN32, 0.0f0, -0.5f0)
-            gain = fill(0.5f0, 64, 64)
-            gain[45, 46] = bad
-            dead = ROIBatch(
-                batch.data, batch.x_corners, batch.y_corners, batch.frame_indices, scmos(gain)
-            )
-            smld, _ = @test_logs (:warn, r"1 of 2 ROIs cover a pixel") fit(dead; backend = :cpu)
-            @test smld.emitters[1].pvalue > 0 && isfinite(smld.emitters[1].σ_x)
-            @test smld.emitters[2].pvalue == 0 && smld.emitters[2].σ_x == Inf
-        end
-        zero_gain = ROIBatch(
-            batch.data, batch.x_corners, batch.y_corners, batch.frame_indices, scmos(0.0f0)
-        )
-        @test_throws "gain must be finite and positive" fit(zero_gain; backend = :cpu)
-    end
-
-    @testset "a dead pixel with a large read noise has no weight" begin
-        # What the warning advises. The pixel, one from the center of a spot, records nothing.
+        # beside a spot it moved the position by twice its uncertainty, with p near 1. The
+        # pixel is at the center of the spot or at the ROI's corner, and reads low or high.
         n = 2000
         truth = repeat(Float32[6, 6, 1000, 10], 1, n)
-        corners = ones(Int32, 2, n)
         batch = generate_roi_batch(
-            scmos(0.5f0), psf; true_params = truth, corners, seed = 4
+            scmos(0.5f0), psf; true_params = truth, corners = ones(Int32, 2, n), seed = 4
         )
-        data = copy(batch.data)
-        data[6, 7, :] .= 0.0f0
-        gain, readnoise = fill(0.5f0, 64, 64), fill(1.0f0, 64, 64)
-        gain[6, 7], readnoise[6, 7] = 1.0f0, 1.0f4
-        camera = SCMOSCamera(64, 64, 0.1f0, readnoise; offset = 100.0f0, gain, qe = 1.0f0)
-        dead = ROIBatch(data, batch.x_corners, batch.y_corners, batch.frame_indices, camera)
-        smld, info = fit(dead; backend = :cpu)
-        x = [Float64(e.x) for e in smld.emitters]
-        σ = sqrt(sum(e -> Float64(e.σ_x)^2, smld.emitters) / n)
-        mean_x = sum(x) / n
-        @test info.n_converged == n
-        @test abs(mean_x - 0.55) < 4σ / sqrt(n)
-        @test sqrt(sum(abs2, x .- mean_x) / (n - 1)) / σ ≈ 1 atol = 0.07
+        fit_with(data, camera) = fit(
+            ROIBatch(data, batch.x_corners, batch.y_corners, batch.frame_indices, camera);
+            psf_model = psf, backend = :cpu
+        )
+        whole, _ = fit_with(batch.data, scmos(0.5f0))
+        rms(smld) = sqrt(sum(e -> Float64(e.σ_x)^2, smld.emitters) / n)
+        for pixel in ((6, 7), (1, 1)), raw in (0.0f0, 65535.0f0, NaN32),
+                (bad_gain, bad_offset) in ((0.0f0, 100.0f0), (NaN32, 100.0f0), (0.5f0, Inf32))
+            data = copy(batch.data)
+            data[pixel..., :] .= raw
+            gain, offset = fill(0.5f0, 64, 64), fill(100.0f0, 64, 64)
+            gain[pixel...], offset[pixel...] = bad_gain, bad_offset
+            camera = SCMOSCamera(
+                64, 64, 0.1f0, fill(1.0f0, 64, 64); offset, gain, qe = 1.0f0
+            )
+            smld, info = fit_with(data, camera)
+            x = [Float64(e.x) for e in smld.emitters]
+            mean_x = sum(x) / n
+            @test info.n_converged == n
+            @test abs(mean_x - 0.55) < 4 * rms(smld) / sqrt(n)
+            @test sqrt(sum(abs2, x .- mean_x) / (n - 1)) / rms(smld) ≈ 1 atol = 0.07
+            @test count(e -> e.pvalue < 0.05, smld.emitters) / n ≈ 0.05 atol = 0.02
+            # one pixel of 121 less: hardly any information at the corner, a few % in the spot
+            @test (pixel == (1, 1) ? 0.999 : 1.02) < rms(smld) / rms(whole) < 1.06
+        end
+
+        # A ROI without most of its pixels has no fit; the other ROI is not affected.
+        corners = Int32[1 40; 1 40]
+        pair = generate_roi_batch(scmos(0.5f0), psf; n_rois = 2, corners, seed = 1)
+        gain = fill(0.5f0, 64, 64)
+        gain[40:50, 45:50] .= 0
+        half = ROIBatch(
+            pair.data, pair.x_corners, pair.y_corners, pair.frame_indices, scmos(gain)
+        )
+        smld, info = fit(half; backend = :cpu)
+        @test smld.emitters[1].pvalue > 0 && isfinite(smld.emitters[1].σ_x)
+        @test smld.emitters[2].pvalue == 0 && smld.emitters[2].σ_x == Inf
+        @test info.n_converged == 1
+
+        # One number for the whole camera leaves no pixel to fit
+        nothing_left(; gain = 0.5f0, offset = 100.0f0) = ROIBatch(
+            pair.data, pair.x_corners, pair.y_corners, pair.frame_indices,
+            SCMOSCamera(64, 64, 0.1f0, 1.0f0; offset, gain, qe = 1.0f0)
+        )
+        @test_throws "gain must be finite and positive" fit(
+            nothing_left(; gain = 0.0f0); backend = :cpu
+        )
+        @test_throws "offset must be finite" fit(
+            nothing_left(; offset = NaN32); backend = :cpu
+        )
     end
 
     @testset "negative counts of an IdealCamera give a warning" begin
         # Counts with a background of 5 subtracted keep its noise. Taken as Poisson they gave
-        # uncertainties 0.7 of the scatter, without a word; with the subtracted background as
-        # the variance map the likelihood is that of the counts before the subtraction.
+        # uncertainties 0.7 of the scatter, without a word.
         n = 4000
         truth = repeat(Float32[6, 6, 300, 6], 1, n)
         batch = generate_roi_batch(
@@ -118,14 +134,10 @@ using GaussMLE: StaticArrays.SVector
         array, _ = @test_logs (:warn, r"negative counts") fit(data, cpu)
         @test_logs (:warn, r"negative counts") fit(cut, cpu)
         @test ratio(array) > 1.3
-        noise, _ = @test_logs fit(data, cpu; variance_map = fill(5.0f0, 11, 11))
-        before, _ = @test_logs fit(batch, cpu)
-        @test ratio(noise) ≈ 1 atol = 0.05
-        for (a, b) in zip(noise.emitters[1:200], before.emitters[1:200])
-            @test a.x ≈ b.x atol = 0.05 * b.σ_x
-            @test a.bg + 5 ≈ b.bg atol = 0.05 * b.σ_bg
-            @test a.pvalue ≈ b.pvalue atol = 0.02
-        end
+        # the background added back, as the warning says, and data with their noise given
+        restored, _ = @test_logs fit(data .+ 5.0f0, cpu)
+        @test ratio(restored) ≈ 1 atol = 0.05
+        @test_logs fit(data, cpu; variance_map = fill(5.0f0, 11, 11))
     end
 
     @testset "a count where the model expects none counts against the fit" begin
@@ -162,6 +174,19 @@ using GaussMLE: StaticArrays.SVector
         end
         @test free.bg ≈ lo rtol = 0.02
         @test free.pvalue > 0.5
+        # also when only one photon lies there and every edge pixel is 0, where the fit started
+        # from a background of exactly 0 and stayed
+        for column in 2:3
+            alone = round.(mu)
+            alone[9, column] += 1
+            @test all(iszero, alone[1, :]) && all(iszero, alone[:, 1])
+            e, info = fit(
+                alone,
+                GaussMLEConfig(; psf_model = model, backend = :cpu, constraints = limits(Inf))
+            )
+            @test info.n_converged == 1
+            @test e.bg > 0.003 && e.pvalue > 0.5
+        end
         @test isfinite(GaussMLE._fit_objective(1.0f0, 0.0f0, 0.0f0))
         @test isfinite(GaussMLE._fit_objective(1000.0f0, 1.0f-5, 0.0f0))
         @test GaussMLE._fit_objective(1.0f0, -1.0f-3, 0.0f0) == -Inf32
@@ -181,6 +206,14 @@ using GaussMLE: StaticArrays.SVector
             )
         end
         @test_throws "unevenly spaced x pixel edges" generate_roi_batch(uneven, psf)
+        # Float32 edges built by adding pixel after pixel are 4 nm off at the far end
+        added = zeros(Float32, 2305)
+        for k in 2:2305
+            added[k] = added[k - 1] + 0.1f0
+        end
+        @test maximum(abs.(added .- (0:2304) .* 0.1)) > 0.003
+        far = generate_roi_batch(IdealCamera(added, added), psf; n_rois = 1, seed = 1)
+        @test isfinite(only(first(fit(far; psf_model = psf, backend = :cpu)).emitters).σ_x)
     end
 
     @testset "z bounds that only touch the range of a spline are refused" begin

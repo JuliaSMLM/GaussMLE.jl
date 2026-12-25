@@ -229,9 +229,30 @@ else
                 ),
             )
             @test fit(scmos_pair(1.0f0), fitter)[2].n_fits == n
-            @test_throws "view 2: the camera gain" fit(scmos_pair(0.0f0), fitter)
-            @test_throws "view 2: the camera gain" fit(scmos_pair(NaN32), fitter)
-            @test_throws "view 2: ROI 1 has the count" fit(scmos_pair(1.0f0, NaN32), fitter)
+            @test_throws "view 2's camera's gain" fit(scmos_pair(0.0f0), fitter)
+            @test_throws "view 2's camera's gain" fit(scmos_pair(NaN32), fitter)
+            @test_throws "view 2's camera's offset" fit(scmos_pair(1.0f0, NaN32), fitter)
+            @test_throws "view 2: ROI 1 has the count" fit(scmos_pair(1.0f38), fitter)
+            # One pixel of the second image without a gain is left out of the fits: the ROIs
+            # that cover it keep their fit, and the others do not change
+            gain2 = ones(Float32, 128, 64)
+            whole2, _ = fit(scmos_pair(gain2), fitter)
+            k = 1
+            y2, x2 = b2.y_corners[k] + 4, b2.x_corners[k] + 4
+            gain2[y2, x2] = 0
+            part2, _ = fit(scmos_pair(gain2), fitter)
+            covers = [
+                0 <= y2 - b2.y_corners[i] < box && 0 <= x2 - b2.x_corners[i] < box for i in 1:n
+            ]
+            for (e, w, covered) in zip(part2.emitters, whole2.emitters, covers)
+                if covered
+                    @test 0.9 * w.σ_x < e.σ_x < 1.5 * w.σ_x && e.pvalue > 0
+                    @test 0 < abs(e.x - w.x) < 3 * w.σ_x
+                else
+                    @test e.x == w.x && e.σ_x == w.σ_x && e.pvalue == w.pvalue
+                end
+            end
+            @test covers[k] && !all(covers)
             # Constraints of another model's size
             five = GaussMLE.default_constraints(jm.views[1], box)
             @test_throws "constraints for 5 parameters" fit(

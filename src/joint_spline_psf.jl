@@ -199,8 +199,8 @@ end
 
 # A camera's first pixel edge and pixel size per axis (x, y), in Float64; `what` names the
 # camera in messages. Every fit places a pixel at edge + (index - 1/2) * pixel size, so edges
-# that are not evenly spaced (to 1 % of a pixel anywhere on the sensor, plus the precision of
-# the stored edges) are refused: positions would be off by the widths' differences, and a
+# that are not evenly spaced (to 1 % of a pixel anywhere on the sensor, plus the rounding that
+# edges built by adding pixel after pixel collect in their type) are refused: positions would be off by the widths' differences, and a
 # joint fit would apply its registration at the wrong camera positions.
 function _uniform_pixel_grid(camera, what::AbstractString = "the camera")
     axis(edges, size, name) = begin
@@ -208,10 +208,11 @@ function _uniform_pixel_grid(camera, what::AbstractString = "the camera")
         (isfinite(e) && isfinite(p) && p > 0) || throw(
             ArgumentError("$what has no positive finite $name pixel size")
         )
-        # an edge is stored to the precision of its type at its magnitude
-        tol = 0.01 * p + Float64(eps(float(max(abs(first(edges)), abs(last(edges))))))
+        # an edge is stored to the precision of its type at its magnitude, and each addition
+        # rounds by as much
+        rounding = Float64(eps(float(max(abs(first(edges)), abs(last(edges))))))
         for (k, edge) in enumerate(edges)
-            abs(Float64(edge) - (e + (k - 1) * p)) <= tol || throw(
+            abs(Float64(edge) - (e + (k - 1) * p)) <= 0.01 * p + k * rounding || throw(
                 ArgumentError(
                     "$what has unevenly spaced $name pixel edges: edge " *
                         "$k is at $edge um, and evenly spaced pixels of $p um put it " *
@@ -357,18 +358,13 @@ function _validate_pair_geometry(model::JointSplinePSFModel, batch1::ROIBatch, b
     return offsets
 end
 
-# A fit whose emitter, in an image that receives light, ends so far from its ROI's centre
-# that some pixel of that ROI is beyond the image's table was fitted with a PSF cut off
-# there (the table is zero beyond lateral_range plus about one pixel). Its uncertainties are
-# set to Inf and its covariances to zero, as for a fit on a position bound, so the result is
-# not mistaken for a localization. With a ROI centred on its emitter this does not happen
-# (the half-diagonal check); it does for an emitter at a ROI's edge, as a ROI 2 placed a
-# few pixels from where the registration puts the emitter gives. Each view's position is
-# computed as the kernel computes it (`_joint_offset`, `_view_context`). An image with zero
-# transmission has no PSF to cut off: its expected count is its background everywhere.
+# The two-image method of `_mark_uncovered_fits!`: the shifts that the two images' cut-off
+# pixels allow add in quadrature. Each view's position is computed as the kernel computes it
+# (`_joint_offset`, `_view_context`). An image with zero transmission has no PSF to cut off: its
+# expected count is its background everywhere.
 function _mark_uncovered_fits!(
         uncertainties::Matrix{Float32}, covariances::Matrix{Float32},
-        results::Matrix{Float32}, model::JointSplinePSFModel{T},
+        results::Matrix{Float32}, model::JointSplinePSFModel{T}, use_scmos, variance_maps,
         x_corners::AbstractMatrix, y_corners::AbstractMatrix, box::Int
     ) where {T}
     none = (nothing, nothing)
@@ -377,16 +373,18 @@ function _mark_uncovered_fits!(
         cx = (x_corners[1, k], x_corners[2, k])
         cy = (y_corners[1, k], y_corners[2, k])
         o = _joint_offset(model, cx, cy)
-        covered = true
+        shift = 0.0
         for v in 1:2
-            view, _, _, _, _, _, tr, θv = _view_context(model, v, θ, o, none, none, cx, cy)
+            view, _, map, x0, y0, _, tr, θv = _view_context(
+                model, v, θ, o, none, variance_maps, cx, cy
+            )
             tr > zero(T) || continue
-            covered &= _view_covers(view, θv[1], θv[2], box)
+            readout(i, j) = _readout_variance(use_scmos, zero(T), map, x0, y0, i, j)
+            shift = hypot(shift, _cut_off_shift(view, θv, box, readout))
         end
-        if !covered
-            uncertainties[:, k] .= Inf32
-            covariances[:, k] .= 0.0f0
-        end
+        shift <= _CUT_OFF_LIMIT && continue
+        uncertainties[:, k] .= Inf32
+        covariances[:, k] .= 0.0f0
     end
     return nothing
 end
@@ -625,7 +623,7 @@ end
             best_z, best_ll = z, ll
         end
     end
-    return SVector{6, T}(x, y, best_z, N, bg1, bg2)
+    return SVector{6, T}(x, y, best_z, N, b1, b2)  # above 0, as simple_initialize_common's
 end
 
 # As SplinePSFModel: the scan start, then `starts - 1` fixed z starts and, with at least one

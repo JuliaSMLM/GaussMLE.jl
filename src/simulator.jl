@@ -297,16 +297,17 @@ function _generate_roi_data(
     return data
 end
 
-# Poisson counts of mean `expected`. A mean that is negative or not finite comes from
-# parameters no spot has, and is refused: as a count of 0 it would look like a dark pixel.
-function _poisson_counts(expected::Real, params)
+# Poisson counts of `expected` photons detected with quantum efficiency `qe`. A mean that is
+# negative or not finite comes from parameters no spot has, and is refused: as a count of 0 it
+# would look like a dark pixel.
+function _poisson_counts(expected::Real, params, qe = one(expected))
     isfinite(expected) && expected >= 0 || throw(
         ArgumentError(
             "a pixel's expected count is $expected with the parameters $(collect(params)); " *
                 "it must be finite and at least 0"
         )
     )
-    return rand(Poisson(expected))
+    return rand(Poisson(expected * qe))
 end
 
 """
@@ -349,8 +350,7 @@ function _generate_single_roi!(
         cam_i = i + y_corner - 1
         cam_j = j + x_corner - 1
         qe = camera.qe isa Number ? camera.qe : camera.qe[cam_i, cam_j]
-        expected_electrons = expected_photons * qe
-        signal_electrons = Float32(_poisson_counts(expected_electrons, params))
+        signal_electrons = Float32(_poisson_counts(expected_photons, params, qe))
 
         # Add readout noise (Gaussian, in electrons)
         readnoise = camera.readnoise isa Number ? camera.readnoise :

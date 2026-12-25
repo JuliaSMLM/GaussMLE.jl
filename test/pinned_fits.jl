@@ -9,7 +9,7 @@
 # Each of these fits meets its convergence test (`n_converged`, or the kernel's flag), so it
 # is the path itself that reports Inf.
 using Test, GaussMLE, SMLMData, StaticArrays, Random
-using MicroscopePSFs: GaussianPSF
+using MicroscopePSFs: GaussianPSF, SplinePSF
 using SMLMSim: gen_images, poisson_noise
 
 const SIM_CAMERA = SCMOSCamera(9, 9, 0.1f0, 1.0f0)
@@ -250,38 +250,50 @@ end
         @test isfinite(only(smld.emitters).σ_x) && only(smld.emitters).σ_photons == 0
     end
 
-    @testset "a spline fit whose table does not reach its whole ROI reports Inf" begin
+    @testset "a spline fit with a PSF cut off inside its ROI reports Inf" begin
         # A PSF 0.5 um wide, its table 1.125 um to each side: for an emitter 1.5 pixels from the
         # left of an 11-pixel box the last column is beyond it. The fit took the PSF for 0
         # there and put the emitter 30 nm off, with an uncertainty of 26 nm.
-        width = 0.5
-        psf(x, y, z) = exp(-(x^2 + y^2) / (2 * width^2)) / (2π * width^2)
-        model = SplinePSFModel(
-            psf; pixel_size = 0.125, z_range = (-0.5, 0.5), lateral_range = 1.0
-        )
-        full = SplinePSFModel(
-            psf; pixel_size = 0.125, z_range = (-0.5, 0.5), lateral_range = 11 * 0.125
-        )
-        pixel_model = GaussMLE.to_pixel_units(GaussianXYNB(Float32(width)), 0.125f0)
-        c = GaussMLE.default_constraints(model, 11)
-        in_focus = typeof(c)(
-            Base.setindex(c.lower, 0.0f0, 3), Base.setindex(c.upper, 0.0f0, 3), c.max_step
-        )
-        mu(x) = Float32[
-            GaussMLE.evaluate_psf(pixel_model, i, j, GaussMLE.Params{4}(x, 6, 5000, 5))
-                for i in 1:11, j in 1:11
-        ]
-        rois = cat(mu(1.5f0), mu(6.0f0); dims = 3)
-        spline_fit(m) = first(
-            fit(rois, GaussMLEConfig(; psf_model = m, backend = :cpu, constraints = in_focus))
-        ).emitters
-        edge, center = spline_fit(model)
-        @test edge.σ_x == edge.σ_photons == Inf32 && edge.σ_xy == 0
-        @test isfinite(center.σ_x)
-        @test center.x ≈ 5.5 * 0.125 atol = 1.0e-3
-        # A lateral range of the box's side reaches every position the default bounds allow
-        edge, _ = spline_fit(full)
-        @test isfinite(edge.σ_x)
-        @test edge.x ≈ 0.125 atol = 1.0e-3
+        wide(x, y, z) = exp(-(x^2 + y^2) / (2 * 0.5^2)) / (2π * 0.5^2)
+        narrow(x, y, z) = exp(-(x^2 + y^2) / (2 * 0.13^2)) / (2π * 0.13^2)
+        # emitters at `positions` in x, in focus, fitted with z held there
+        function edge_fits(model, width, pixel, positions; photons = 5000, box = 11)
+            pixel_model = GaussMLE.to_pixel_units(GaussianXYNB(Float32(width)), Float32(pixel))
+            rois = Float32[
+                GaussMLE.evaluate_psf(
+                    pixel_model, i, j, GaussMLE.Params{4}(x, (box + 1) / 2, photons, 5)
+                ) for i in 1:box, j in 1:box, x in positions
+            ]
+            c = GaussMLE.default_constraints(model, box)
+            in_focus = typeof(c)(
+                Base.setindex(c.lower, 0.0f0, 3), Base.setindex(c.upper, 0.0f0, 3), c.max_step
+            )
+            fitter = GaussMLEConfig(; psf_model = model, backend = :cpu, constraints = in_focus)
+            es = first(fit(rois, fitter)).emitters
+            return [(e.σ_x, abs(e.x - (x - 0.5) * pixel)) for (e, x) in zip(es, positions)]
+        end
+        # every fit either is right, to a fifth of its uncertainty, or says that it is not
+        honest(fits) = all(((σ, error),) -> σ == Inf32 || error < 0.2σ, fits)
+        spline(f; kw...) = SplinePSFModel(f; z_range = (-0.5, 0.5), kw...)
+        positions = 1.0:0.25:6.0
+
+        short = edge_fits(spline(wide; pixel_size = 0.125, lateral_range = 1.0), 0.5, 0.125, positions)
+        @test honest(short)
+        @test short[3][1] == Inf32 && isfinite(short[end][1])
+        # (box + 1) pixels reach every position the default bounds allow
+        long = edge_fits(spline(wide; pixel_size = 0.125, lateral_range = 1.5), 0.5, 0.125, positions)
+        @test honest(long) && all(isfinite ∘ first, long)
+
+        # A PSF on a grid of its own: the average over a pixel at the grid's edge takes in the
+        # zeros beyond it, so the table ends half a pixel earlier than its radius.
+        r = -0.9:0.05:0.9
+        grid = SplinePSF([wide(x, y, 0) for y in r, x in r, _ in 1:5], r, r, -0.5:0.25:0.5)
+        cut = edge_fits(SplinePSFModel(grid; pixel_size = 0.1), 0.5, 0.1, positions; photons = 20000)
+        @test honest(cut)
+        @test cut[5][1] == Inf32 && isfinite(cut[end][1])
+
+        # A PSF that has died away where its table ends loses nothing
+        focus = edge_fits(spline(narrow; pixel_size = 0.1), 0.13, 0.1, 1.0:0.25:11.0; box = 21)
+        @test honest(focus) && all(isfinite ∘ first, focus)
     end
 end

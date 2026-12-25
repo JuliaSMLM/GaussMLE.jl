@@ -309,10 +309,10 @@ with $\text{Var}_{i,j} = \mu_{i,j} + \sigma^2_{\text{read},i,j}$ (the readout te
 
 With the background held fixed the p-value is too small where the expected count, with the read-noise variance, is below about 3 per pixel. The spread of a term $(N - \mu)^2/\mu$ is wider than that of $\chi^2(1)$ by $1/\mu$ in the variance, and a fitted background takes up just that excess. Share of correct fits with a p-value below 0.01 (30,000 simulated spots of 1,000 photons in 11-pixel boxes, `GaussianXYNB`, `IdealCamera`):
 
-| Background per pixel | 0.05 | 0.3 | 1 | 3 | 10 |
-|---|---|---|---|---|---|
-| fitted | 1.2 % | 1.2 % | 1.2 % | 1.1 % | 1.0 % |
-| held at its true value | 10.6 % | 4.3 % | 2.3 % | 1.5 % | 1.1 % |
+| Background per pixel | 0.01 | 0.05 | 0.3 | 1 | 3 | 10 |
+|---|---|---|---|---|---|---|
+| fitted | 0.6 % | 1.2 % | 1.2 % | 1.2 % | 1.1 % | 1.0 % |
+| held at its true value | 20 % | 10.6 % | 4.3 % | 2.3 % | 1.5 % | 1.1 % |
 
 A small read noise does the same with either background: at 0.5 e⁻ and 0.3 photons per pixel 2.1 % of the fits with a fitted background, and 2.2 % with a held one, had a p-value below 0.01.
 
@@ -344,7 +344,8 @@ To ensure numerical stability:
 - **Cholesky decomposition**: $G$ is inverted by Cholesky only. A Cholesky pivot (the squared diagonal of the factor) at or below $n_\mathrm{pix}\,\epsilon$, with $n_\mathrm{pix}$ the number of pixels of the box and $\epsilon$ the machine epsilon of the working precision, means $G$ is singular to working precision: the accumulation over the pixels perturbs the entries of $G$ by about that much, so a smaller pivot cannot be told from that of an exactly singular matrix; there is no LU fallback, since $I$ is positive semidefinite by construction and LU there only turns rounding into a number. If a diagonal entry of $I$ is not positive and finite, the Cholesky fails, or a diagonal entry of $I^{-1}$ is not positive and finite, the fitted parameters are retained with infinite uncertainties and zero covariances
 - **Fits that did not converge**: A fit that ended without meeting its stop test (see Levenberg-Marquardt Optimization) is left out of `GaussMLEFitInfo.n_converged`; its parameters, uncertainties and p-value are those of its last kept trial. A model fitted from several starts counts as converged when the start it keeps did
 - **Fits on a bound**: A fit whose x or y (and z, for `AstigmaticXYZNB` and `SplinePSFModel`) ends exactly on a lower or upper bound of its constraints did not localize an emitter inside the allowed region, one whose photon count does found none (an empty ROI ends at 1 photon in the center of its box), and one whose fitted width does (`GaussianXYNBS`, `GaussianXYNBSXSY`) did not measure it. After the kernel, on the host, it reports infinite uncertainties and zero covariances as well; its parameters and p-value are unchanged. A parameter the caller holds fixed (equal lower and upper bounds) is not a bound hit
-- **A PSF table that ends inside the ROI**: A `SplinePSFModel` or `JointSplinePSFModel` fit whose emitter ends so far from the center of its ROI that the table does not reach every pixel was fitted with a PSF cut off there. It reports infinite uncertainties and zero covariances in the same way
+- **A PSF table that ends inside the ROI**: A `SplinePSFModel` or `JointSplinePSFModel` fit whose emitter ends near the edge of its ROI can have pixels beyond the table, where the PSF is taken for zero. Expected counts $m$ missing from the model shift every parameter by at most $\sqrt{\sum m^2/\text{Var}}$ of its uncertainty. The fit estimates $m$ from the PSF where the table ends, and above 0.5 it reports infinite uncertainties and zero covariances in the same way
+- **Pixels without a calibration**: An sCMOS pixel whose gain is not finite and positive, or whose offset is not finite, gets a read-noise variance of $10^{10}$ electrons², which leaves it no weight, and does not count in the p-value's degrees of freedom
 - **Parameters held fixed**: A parameter with equal lower and upper bounds is known, not estimated. Its row and column are left out of the Fisher matrix, so the uncertainties of the others are the bound given its value; its own uncertainty and covariances are 0, and the p-value counts only the fitted parameters. If the fixed value is itself uncertain, that uncertainty is not included
 
 With `constraints=nothing`, defaults are built at fit time from ROI size n, and the config retains `nothing`. Default x and y bounds are `[-1,n+2]` in ROI pixels, extending 1.5 pixels beyond each ROI edge.

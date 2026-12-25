@@ -78,6 +78,13 @@ using Test, GaussMLE, SMLMData, Statistics
                 cam, psf; true_params = [6; 6; photons; bg;;]
             )
         end
+        # refused where a pixel without quantum efficiency would hide it
+        qe = ones(Float32, 128, 128)
+        qe[6, 6] = 0
+        blind = SCMOSCamera(128, 128, 0.1f0, fill(1.0f0, 128, 128); qe)
+        @test_throws "expected count" generate_roi_batch(
+            blind, psf; true_params = [6; 6; -100; 8;;], corners = Int32[1; 1;;]
+        )
         dark = generate_roi_batch(camera, psf; true_params = [6; 6; 0; 0;;])
         @test all(iszero, dark.data)
         # 100 ROIs asked for, parameters for one: one came back

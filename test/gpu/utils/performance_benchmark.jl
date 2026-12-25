@@ -277,11 +277,13 @@ function run_single_benchmark(config::BenchmarkConfig, warmup::Int, benchmark::I
 
             # For all parameters, calculate errors from true values
             # Both fitted and true_vals are in ROI-pixel coordinates
-            errors = fitted .- true_vals
+            # over the fits that have an uncertainty, both sides of the ratio
+            measured = isfinite.(uncertainty)
+            errors = (fitted .- true_vals)[measured]
             bias = mean(errors)
             empirical_std = std(errors)  # Measure precision (error std), not spread!
             # Emitters of different precision scatter together with the mean of their variances
-            rms_crlb = sqrt(mean(abs2, uncertainty[isfinite.(uncertainty)]))
+            rms_crlb = sqrt(mean(abs2, uncertainty[measured]))
             ratio = empirical_std / rms_crlb
 
             param_stats[name] = ParameterStats(ratio, bias, empirical_std, rms_crlb)
