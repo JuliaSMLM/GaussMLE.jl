@@ -132,6 +132,11 @@ uncertainties and p-values of every model change.
   `fit` throws an `ArgumentError` where the kernel threw or returned nonsense. So must a
   photon or background lower bound in user constraints be at least 0; a negative one could
   make the fit take the log of a negative number, which threw on the CPU.
+- `fit` refuses bounds in `constraints` that are in reverse order or NaN, and a step limit
+  that is not positive (unless the parameter is held fixed), with an `ArgumentError` that
+  names the parameter and the values. With z bounds in reverse order every fit came back with
+  infinite uncertainties; with the photon or background bounds in reverse order, or a
+  negative step limit, no fit converged but all had finite uncertainties.
 - `generate_roi_batch` on an sCMOS camera reads its calibration maps as (y, x), as the
   camera and the fit do; before, it took them at swapped coordinates.
 - GPU retries: only resource errors are retried; an out-of-memory error halves the batch;

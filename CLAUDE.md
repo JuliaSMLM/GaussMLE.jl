@@ -228,7 +228,9 @@ The kernel uses the Fisher matrix for both optimization and uncertainty estimati
      (else 0 * log(0) = NaN with a zero background) and returns -Inf where `mu + v < 0`
      (never a log of a negative number, which throws on the CPU); variance maps are checked
      finite and non-negative on the host (`_validate_variance_values`), and photon and
-     background lower bounds must be at least 0 (`_validate_constraints`)
+     background lower bounds must be at least 0 (`_validate_constraints`); bounds in reverse
+     order or NaN, and a step limit that is not positive on a parameter not held fixed, are
+     refused by name (`_validate_bounds`, before a spline model cuts z to its range)
    - Default photon and background steps are uncapped (`Inf32` in `default_constraints`)
    - `iterations` caps the pixel passes of each start, the last only evaluating, so a start
      takes at most `iterations - 1` steps; default `_default_iterations` 100;

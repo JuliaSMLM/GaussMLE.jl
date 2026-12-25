@@ -75,6 +75,10 @@ fitter = GaussMLEConfig(backend = :cpu)  # Force CPU
 
 Parameter constraints can be configured via the `constraints` keyword argument to `GaussMLEConfig`. Default constraints are automatically generated based on the PSF model and ROI size.
 
+`fit` throws an `ArgumentError` that names the parameter and the values when a lower bound is
+above its upper bound, when a bound is NaN, or when a step limit is not positive. Equal lower
+and upper bounds hold a parameter fixed.
+
 For `SplinePSFModel`, custom z bounds are intersected with `model.z_range`; an empty
 intersection throws `ArgumentError`.
 

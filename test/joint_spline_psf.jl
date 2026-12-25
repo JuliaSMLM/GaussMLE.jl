@@ -237,6 +237,15 @@ else
             @test_throws "constraints for 5 parameters" fit(
                 (b1, b2), GaussMLEConfig(psf_model = jm, backend = :cpu, constraints = five)
             )
+            # Bounds in reverse order, here of the second image's background
+            six = GaussMLE.default_constraints(jm, box)
+            reversed = GaussMLE.ParameterConstraints{6}(
+                Base.setindex(six.lower, 20.0f0, 6), Base.setindex(six.upper, 5.0f0, 6),
+                six.max_step
+            )
+            @test_throws "lower bound of background of image 2 must not be above" fit(
+                (b1, b2), GaussMLEConfig(psf_model = jm, backend = :cpu, constraints = reversed)
+            )
             # A joint model needs a pair; a pair needs a joint model
             @test_throws ArgumentError fit(b1, fitter)
             @test_throws ArgumentError fit(b1.data, fitter)

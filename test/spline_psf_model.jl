@@ -152,6 +152,11 @@ GaussMLE.Adapt.adapt_storage(::Type{PtrArray}, a::Array{T, 3}) where {T} =
         @test_throws ArgumentError fit(
             batch_at(m, 0.2); psf_model = m, backend = :cpu, constraints = custom(0.6, 0.8)
         )
+        # Bounds in reverse order are named as given, not as cut to the model's range.
+        @test_throws "bound of z must not be above its upper bound, got lower = -0.7 and " *
+            "upper = -0.9" fit(
+            batch_at(m, 0.2); psf_model = m, backend = :cpu, constraints = custom(-0.7, -0.9)
+        )
     end
 
     @testset "fit rescales to another square pixel size" begin

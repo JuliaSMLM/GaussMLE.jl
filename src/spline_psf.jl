@@ -892,6 +892,8 @@ end
 
 _photon_background_indices(::SplinePSFModel) = (4, 5)
 
+_parameter_names(::SplinePSFModel) = ("x", "y", "z", "photons", "background")
+
 function default_constraints(model::SplinePSFModel, box_size)
     lower, upper = _default_position_bounds(box_size)
     return ParameterConstraints{5}(
@@ -906,8 +908,9 @@ _resolve_constraints(
 ) = _z_range_constraints(constraints, model)
 
 # Custom constraints with their z interval (parameter 3) cut to the model's z_range; also
-# JointSplinePSFModel's.
+# JointSplinePSFModel's. The bounds are checked first, so that a message names the values given.
 function _z_range_constraints(constraints::ParameterConstraints{N}, model) where {N}
+    _validate_bounds(constraints, model)
     lo = max(constraints.lower[3], model.z_range[1])
     hi = min(constraints.upper[3], model.z_range[2])
     lo <= hi || throw(ArgumentError("custom z constraints do not intersect model.z_range"))
