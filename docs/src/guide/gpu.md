@@ -116,10 +116,7 @@ workgroup of up to 1024, which never ran on that GPU.
 
 Memory waits query HIP free memory on each visible AMD device. There is no NVML-style
 contention check on AMD: ROCm under WSL has no SMI process/utilization data. On success,
-the fit frees its device arrays and the HIP pool's cached memory is reclaimed. Failure cleanup performs full garbage
-collection, then attempts synchronization and HIP pool reclamation on the failed
-device, restoring the previous device afterward. HIP cleanup errors are ignored;
-other errors propagate. No CUDA-style primary context is released.
+the fit frees its device arrays and the HIP pool's cached memory is reclaimed.
 
 ## GPU Scheduling System
 
@@ -302,8 +299,8 @@ GPU throughput scales with batch size and varies significantly by GPU model. Typ
 ### Performance Tips
 
 1. **Use Float32** - Native GPU type, sufficient precision for localization
-2. **Fixed sigma** - `GaussianXYNB` is ~20% faster than variable-sigma models
-3. **Warm-up** - First GPU call includes kernel compilation overhead
+2. **Model** - the three 2D models take about the same time on a GPU; the 3D ones take longer (README, Performance)
+3. **Warm-up** - The first GPU call of each model compiles the kernel; leave it out when you time fits
 4. **Appropriate batch size** - Too small has transfer overhead, too large may OOM
 
 ## Result Consistency

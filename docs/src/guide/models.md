@@ -4,6 +4,16 @@ GaussMLE.jl provides six PSF model types, including `SplinePSFModel` for calibra
 tabulated or learned 3D PSFs. All models run on CPU and GPU. Each differs in which
 parameters are fitted versus fixed.
 
+Write the numbers of a Gaussian or astigmatic model as `Float32` (`0.13f0`): a `Float64` model
+cannot be fitted. The examples on this page fit `batch`, for which you can simulate ROIs:
+
+```julia
+using GaussMLE
+
+camera = IdealCamera(512, 512, 0.1)  # 0.1 μm pixels
+batch = generate_roi_batch(camera, GaussianXYNB(0.13f0); n_rois = 1000)
+```
+
 ## Available Models
 
 ### GaussianXYNB - Fixed Width 2D Gaussian
@@ -24,13 +34,13 @@ psf = GaussianXYNB(0.13f0)  # sigma in microns
 
 # Use in fitter
 fitter = GaussMLEConfig(psf_model = psf)
-smld, info = fit(data, fitter)
+smld, info = fit(batch, fitter)
 ```
 
 **Use this model when:**
 - PSF width is known from calibration
 - PSF width is approximately constant across your dataset
-- You want maximum fitting speed and stability
+- You want no more fitted parameters than you need
 - Working with well-characterized microscopy systems
 
 ### GaussianXYNBS - Variable Width 2D Gaussian
@@ -50,7 +60,7 @@ psf = GaussianXYNBS()
 
 # Use in fitter
 fitter = GaussMLEConfig(psf_model = psf)
-smld, info = fit(data, fitter)
+smld, info = fit(batch, fitter)
 
 # Access fitted sigma from emitters
 sigmas = [e.σ for e in smld.emitters]
@@ -85,7 +95,7 @@ psf = GaussianXYNBSXSY()
 
 # Use in fitter
 fitter = GaussMLEConfig(psf_model = psf)
-smld, info = fit(data, fitter)
+smld, info = fit(batch, fitter)
 
 # Access fitted PSF widths (σx, σy) and position uncertainties (σ_x, σ_y)
 psf_widths_x = [e.σx for e in smld.emitters]
@@ -124,7 +134,7 @@ psf = AstigmaticXYZNB{Float32}(
 
 # Use in fitter
 fitter = GaussMLEConfig(psf_model = psf)
-smld, info = fit(data, fitter)
+smld, info = fit(batch, fitter)
 
 # Access z-position from emitters
 z_positions = [e.z for e in smld.emitters]
@@ -152,6 +162,9 @@ lower[3], upper[3] = -0.45, 0.45                # the calibrated z range (micron
 constraints = GaussMLE.ParameterConstraints{5}(lower, upper, bounds.max_step)
 fitter = GaussMLEConfig(; psf_model = psf, constraints)
 ```
+
+With few photons or weak astigmatism some fits end at -z instead of z, and neither `σ_z` nor the
+p-value shows it; see [Heights of the Wrong Sign](@ref).
 
 **Use this model when:**
 - You have a cylindrical lens or other astigmatism
@@ -434,9 +447,8 @@ carry together: on simulated pairs of an astigmatic PSF with the second image fo
 0.15 µm deeper, the joint fit's x uncertainty was below either image's alone, and fits
 scatter at their CRLB. The p-value is the Pearson statistic over both images' pixels,
 `2 * box^2 - 6` degrees of freedom (one more for each parameter held fixed). On simulated 9 px pairs a joint fit took about 1.5 times
-as long as a `SplinePSFModel` fit of one image on the CPU (16 threads). On an NVIDIA RTX
-4090 it took about twice as long in batches of 100,000 pairs or more, and close to the same
-time in batches of 10,000, where the fixed cost of a GPU call dominates both.
+as long as a `SplinePSFModel` fit of one image on the CPU (16 threads). On a GPU
+it takes 2 to 4 times as long (see the speed table in the package's README).
 `JointSplinePSFModel` needs MicroscopePSFs 0.5.7 or later.
 
 **Use this model when:**
@@ -455,13 +467,24 @@ in `adapt_structure`, as `SplinePSFModel` does with its point PSF. `simple_initi
 return an `SVector`, as `SplinePSFModel`'s does, not an `MVector`. Otherwise the fit fails
 with a `GPUCompiler.KernelError` ("passing non-bitstype argument").
 
-`GaussMLE.to_pixel_units(psf, pixel_size)` returns the model with its widths in pixels. For a
-camera whose pixels are not square, define `GaussMLE.to_pixel_units(psf, pixel_size_x,
-pixel_size_y)` as well; without it such a camera is refused.
+A model `MyModel <: GaussMLE.PSFModel{N, Float32}` with `N` parameters, the first two x and y in ROI
+pixels, needs five methods:
+
+- `GaussMLE.to_pixel_units(psf, pixel_size)`: the model with its widths in pixels. For a camera
+  whose pixels are not square, define `GaussMLE.to_pixel_units(psf, pixel_size_x, pixel_size_y)`
+  as well; without it such a camera is refused.
+- `GaussMLE.simple_initialize(roi, box_size, psf)`: the start of the fit, an `SVector{N, Float32}`.
+- `GaussMLE.default_constraints(psf, box_size)`: a `GaussMLE.ParameterConstraints{N}(lower, upper,
+  max_step)`, the bounds and step limits used when the caller gives none.
+- `GaussMLE.compute_pixel_derivatives(i, j, θ, psf)`: the expected count of the pixel in row `i` and
+  column `j`, and its `N` first derivatives as an `SVector`.
+- `GaussMLE.to_emitter(psf, result, idx, camera; dataset, track_id, id)`: the emitter of fit `idx`,
+  with positions in microns. A model with the parameters of a built-in one can pass its arguments
+  on to that model's method.
 
 Three optional methods give the roles of a model's parameters. All are internal names, and
-without them a model is treated as 2D, its bounds are not checked and a width bound is not
-marked:
+without them a model is treated as 2D, a negative lower bound on the photons or the background is
+accepted and a width bound is not marked:
 
 - `GaussMLE._has_axial_position(::Type{<:MyModel}) = true` when parameter 3 is z (the
   x, y, z, N, bg order of `AstigmaticXYZNB` and `SplinePSFModel`). The fit then reports the
@@ -470,8 +493,10 @@ marked:
   not marked.
 - `GaussMLE._photon_background_indices(::MyModel) = (4, 5)`, the positions of the photon
   count and the background. The fit then refuses a negative lower bound on either with an
-  `ArgumentError`. Without it no bound is checked; where the expected count plus the
+  `ArgumentError`. Without it a negative one is accepted; where the expected count plus the
   read-noise variance is negative, the objective is minus infinity, so a fit stays defined.
+  Bounds in reverse order or NaN, and step limits that are not positive, are refused for every
+  model.
 - `GaussMLE._width_indices(::MyModel) = (5,)`, the positions of fitted PSF widths. A fit with
   one of them on a bound then gets infinite uncertainties.
 
@@ -482,9 +507,9 @@ marked:
 | Parameters | 4 | 5 | 6 | 5 | 5 | 6 |
 | PSF sigma | Fixed | Fitted | Fitted (x,y) | Calibrated | Tabulated shape | Tabulated, per image |
 | Dimensions | 2D | 2D | 2D | 3D | 3D | 3D, two images |
-| Speed | Fastest | Medium | Slowest | Medium | Table lookup | 1.5 to 2 × SplinePSFModel's time |
-| Stability | Most stable | Less stable | Least stable | Stable | Depends on calibration | Depends on calibration |
 | Backend | CPU/GPU | CPU/GPU | CPU/GPU | CPU/GPU | CPU/GPU | CPU/GPU |
+
+The README has a table of fits per second for each model on a CPU and a GPU.
 
 ## Unit Convention
 
@@ -507,7 +532,7 @@ Internally, x, y and lateral widths use pixels based on the camera pixel size; z
    - No -> Continue to step 2
 
 2. **Is your PSF well-characterized and stable?**
-   - Yes -> Use `GaussianXYNB` (fastest, most stable)
+   - Yes -> Use `GaussianXYNB`
    - No -> Continue to step 3
 
 3. **Is your PSF isotropic (circular)?**
@@ -517,10 +542,8 @@ Internally, x, y and lateral widths use pixels based on the camera pixel size; z
 ### Performance Considerations
 
 **GaussianXYNB advantages:**
-- ~20-30% faster than variable-sigma models
-- More robust convergence
-- Lower memory usage
 - Fewer parameters to estimate
+- Faster on a CPU (README, Performance); on a GPU the three 2D models take about the same time
 
 **Variable-sigma model advantages:**
 - Adapts to PSF variations
@@ -543,7 +566,7 @@ psf = GaussianXYNB(0.13f0)
 fitter = GaussMLEConfig(psf_model = psf)
 
 # Fit data
-smld, info = fit(data, fitter)
+smld, info = fit(batch, fitter)
 
 # Extract results
 x_positions = [e.x for e in smld.emitters]
@@ -562,7 +585,7 @@ using Statistics
 psf = GaussianXYNBS()
 
 fitter = GaussMLEConfig(psf_model = psf)
-smld, info = fit(data, fitter)
+smld, info = fit(batch, fitter)
 
 # Analyze PSF width distribution
 sigmas = [e.σ for e in smld.emitters]
@@ -586,11 +609,11 @@ psf = AstigmaticXYZNB{Float32}(
     0.05f0, 0.05f0,  # Ax, Ay
     0.3f0, 0.3f0,    # Bx, By
     0.05f0,          # gamma
-    0.10f0           # d
+    0.4f0            # d: depth scale
 )
 
 fitter = GaussMLEConfig(psf_model = psf)
-smld, info = fit(data, fitter)
+smld, info = fit(batch, fitter)
 
 # Extract 3D positions
 x = [e.x for e in smld.emitters]
@@ -644,10 +667,18 @@ plane. The final clipping removes negative interpolation overshoot.
 # All emitters have goodness-of-fit p-value
 pvalues = [e.pvalue for e in smld.emitters]
 
-# Filter by p-value (reject poor fits)
-good_fits = filter(e -> e.pvalue > 0.01, smld.emitters)
-println("Good fits: $(length(good_fits)) / $(length(smld.emitters))")
+# Share of fits the model does not describe at the 1 % level: about 0.01 when it is right
+println("p < 0.01: $(count(<(0.01), pvalues) / length(pvalues))")
 ```
+
+The p-value tests the PSF model as well as the fit. A real spot is not exactly Gaussian, so the
+brighter it is, the smaller its p-value, even where x, y and their uncertainties are right. Of
+simulated diffraction spots in focus (1.4 NA, 670 nm, background 10 per pixel), fitted with
+`GaussianXYNB` at the width that fits them best, a cut at 0.01 drops 4 % at 1,000 photons, 31 % at
+2,000 and all at 5,000, although their positions scatter as `σ_x` says. Plot the p-value against
+photons before you cut on it, and prefer cuts on `σ_x`, `photons` and, for `GaussianXYNBS`, the
+fitted width. For the same reason `photons` is the signal of the fitted Gaussian: for these spots 17 %
+less than their own, and 29 % less at 0.2 μm from focus.
 
 ### Comparing Models
 
@@ -659,8 +690,8 @@ using Statistics
 fitter_fixed = GaussMLEConfig(psf_model = GaussianXYNB(0.13f0))
 fitter_var = GaussMLEConfig(psf_model = GaussianXYNBS())
 
-smld_fixed, info_fixed = fit(data, fitter_fixed)
-smld_var, info_var = fit(data, fitter_var)
+smld_fixed, info_fixed = fit(batch, fitter_fixed)
+smld_var, info_var = fit(batch, fitter_var)
 
 # Compare position estimates
 x_fixed = [e.x for e in smld_fixed.emitters]

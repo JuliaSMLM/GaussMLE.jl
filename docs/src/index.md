@@ -40,7 +40,7 @@ end
 
 ## Overview
 
-**GaussMLE.jl** provides a modern, minimal API for fitting Gaussian PSF models to single-molecule localization microscopy data. The package supports multiple PSF models, camera noise models, and automatic GPU acceleration.
+**GaussMLE.jl** fits Gaussian and tabulated PSF models to regions of interest (ROIs) of single-molecule localization microscopy data, on the CPU and on CUDA and AMD GPUs, for ideal and sCMOS cameras.
 
 ### Key Features
 
@@ -67,7 +67,7 @@ The fitting path currently requires Float32 PSF models; use `f0` literals for th
 
 | Model | Parameters | Use Case |
 |-------|------------|----------|
-| `GaussianXYNB(sigma)` | x, y, N, bg | Fixed PSF width (fastest) |
+| `GaussianXYNB(sigma)` | x, y, N, bg | Fixed PSF width |
 | `GaussianXYNBS()` | x, y, N, bg, sigma | Variable PSF width |
 | `GaussianXYNBSXSY()` | x, y, N, bg, sigma_x, sigma_y | Anisotropic PSF |
 | `AstigmaticXYZNB{T}(...)` | x, y, z, N, bg | 3D astigmatic imaging |
@@ -84,6 +84,8 @@ Raw Movie → SMLMBoxer.jl → ROIBatch → GaussMLE.fit() → BasicSMLD → Ana
 
 ## Examples
 
+The examples continue the Quick Start and fit its `batch`.
+
 ### Variable PSF Width
 
 ```julia
@@ -92,7 +94,7 @@ using Statistics
 
 # Fit PSF width per localization
 fitter = GaussMLEConfig(psf_model = GaussianXYNBS())
-smld, info = fit(data, fitter)
+smld, info = fit(batch, fitter)
 
 # Access fitted sigma from Emitter2DFitSigma type
 sigmas = [e.σ for e in smld.emitters]
@@ -111,7 +113,7 @@ using GaussMLE
 
 # Auto-detect backend (default: GPU if available, CPU fallback)
 fitter = GaussMLEConfig(backend = :auto, batch_size = 5000)
-smld, info = fit(large_dataset, fitter)
+smld, info = fit(batch, fitter)
 println("Ran on $(info.backend)")  # :cpu or :gpu
 ```
 
@@ -154,8 +156,12 @@ psf_3d = AstigmaticXYZNB{Float32}(
     0.4f0            # d
 )
 
+# In place of your ROIs: 100 simulated ones
+camera = IdealCamera(0:511, 0:511, 0.1)
+batch = generate_roi_batch(camera, psf_3d, n_rois = 100, roi_size = 13)
+
 fitter = GaussMLEConfig(psf_model = psf_3d)
-smld, info = fit(data, fitter)
+smld, info = fit(batch, fitter)
 
 # Z positions from Emitter3DFitGaussMLE type
 z_positions = [e.z for e in smld.emitters]
@@ -169,7 +175,7 @@ z_precision = [e.σ_z for e in smld.emitters]
 `fit()` returns a tuple of `(SMLMData.BasicSMLD, GaussMLEFitInfo)` containing a vector of emitter structs and fit metadata:
 
 ```julia
-smld, info = fit(data, fitter)
+smld, info = fit(batch, fitter)
 
 # Access emitters
 for e in smld.emitters
@@ -212,7 +218,7 @@ Use the `@filter` macro from SMLMData for quality control:
 ```julia
 using GaussMLE
 
-smld, info = fit(data, fitter)
+smld, info = fit(batch, fitter)
 
 # Filter by precision and photon count
 good = @filter(smld, σ_x < 0.020 && photons > 500)
@@ -232,7 +238,7 @@ The Gaussian expectation model for pixel (i,j) is:
 \frac{1}{2\pi \sigma_x \sigma_y} \exp\left(-\frac{(x-\theta_x)^2}{2\sigma_x^2} - \frac{(y-\theta_y)^2}{2\sigma_y^2}\right) dx \, dy
 ```
 
-Every model is fitted by Levenberg-Marquardt on the full Fisher Information matrix, which also gives the CRLB uncertainties at the fitted point; the Gaussian models stop once converged. The `pvalue` is the Pearson statistic $\sum (d-\mu)^2/(\mu+v)$ against $\chi^2(\mathrm{df})$ for both cameras, not the objective the fit maximizes.
+Every model is fitted by Levenberg-Marquardt on the full Fisher Information matrix, which also gives the CRLB uncertainties at the fitted point; every fit stops once converged. The `pvalue` is the Pearson statistic $\sum (d-\mu)^2/(\mu+v)$ against $\chi^2(\mathrm{df})$ for both cameras, not the objective the fit maximizes.
 
 ## References
 

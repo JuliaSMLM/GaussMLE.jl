@@ -164,7 +164,7 @@ The two camera models have **fundamentally different data flows**:
 | **Calibration** | None | offset, gain, readnoise maps |
 | **Variance map** | Not used | Required (readnoise²) |
 | **Corners** | Required for output coordinates | Required for output coordinates and variance-map lookup |
-| **Data units** | Photons (or ADU if gain=1) | Must convert ADU → electrons |
+| **Data units** | Photoelectrons | ADU, converted to electrons by `fit` |
 | **Fit objective** | Poisson log-likelihood | Poisson-shifted: `(data+v) log(model+v) - (model+v)`, `v` = readnoise² |
 | **Gradient weight** | `(data-model)/model` | `(data-model)/total_var` |
 | **p-value statistic** | Pearson `Σ (data-model)²/model` against χ²(df) | Pearson `Σ (data-model)²/total_var` against χ²(df) |
@@ -273,7 +273,8 @@ The kernel uses the Fisher matrix for both optimization and uncertainty estimati
      log-likelihood. Not in the bound: a term's own rounding, about 1 at a hot pixel of
      18,000 counts on an expected 20 (a fit its p-value rejects). A non-finite best gives way;
      a non-finite end start never wins. Both `_optimize` methods use it.
-     One `_lm_fit` call site per `_optimize`. `starts = 1` is the scan start alone
+     One `_lm_fit` call site per spline `_optimize` (the astigmatic one has two).
+     `starts = 1` is the scan start alone
 
 2. **Uncertainty (CRLB)**: Requires full Fisher Information Matrix
    - Full symmetric matrix needed for proper uncertainties
@@ -293,8 +294,8 @@ The kernel uses the Fisher matrix for both optimization and uncertainty estimati
    - After the kernel, on the host (`_mark_pinned_fits!`, CPU and GPU alike), a fit whose
      x or y (and z for AstigmaticXYZNB and SplinePSFModel) ended exactly on a lower or
      upper bound of the constraints the kernel used did not localize an emitter inside the
-     allowed region: its uncertainties are `Inf` and covariances zero too; parameters,
-     log-likelihood and p-value are unchanged. The same holds for a fitted width
+     allowed region: its uncertainties are `Inf` and covariances zero too; parameters
+     and p-value are unchanged. The same holds for a fitted width
      (`_width_indices`: GaussianXYNBS, GaussianXYNBSXSY) on its bound. A parameter the
      caller holds fixed (`lower == upper`) is not a bound hit
    - A parameter held fixed is known: the kernel replaces its row and column of the Fisher
@@ -367,8 +368,8 @@ The math is dimensionally consistent:
 - `src/psf_derivatives.jl` - PSF derivative computations
 - `src/camera_models.jl` - sCMOS calibration helpers (ADU to electrons)
 - `src/devices.jl` - GPU detection and memory queries, GPU vendor interface; `_gpu_workgroup_size` fixes AMD launches at 64 (an unsized AMDGPU launch of a large batch hung on a Radeon 780M), CUDA sizes its own
-- `src/emitters.jl` - Custom emitter types (Emitter2DFitSigma, Emitter2DFitSigmaXY)
-- `src/results.jl` - Fit metadata and legacy result types
+- `src/emitters.jl` - Emitter types (Emitter2DFitGaussMLE, Emitter2DFitSigma, Emitter2DFitSigmaXY, Emitter3DFitGaussMLE, Emitter3DFitJoint)
+- `src/results.jl` - Fit metadata (`GaussMLEFitInfo`)
 - `src/precompile.jl` - PrecompileTools workload: a few CPU fits per model and camera (never a GPU context; skipped where KernelAbstractions 0.10's POCL is unavailable)
 - `src/roi_batch.jl` - Localization results and emitter/SMLD conversion
 - `src/simulator.jl` - Data generation for testing

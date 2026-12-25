@@ -1,5 +1,5 @@
 using Pkg
-Pkg.activate(".")
+Pkg.activate(@__DIR__)
 
 using GaussMLE
 using SMLMData

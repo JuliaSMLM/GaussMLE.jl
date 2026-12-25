@@ -48,8 +48,9 @@ uncertainties and p-values of every model change.
   its limit of 5 pixels (or 0.3) came back as an ordinary result with a small uncertainty.
 - With a parameter held fixed (equal lower and upper bounds), the reported uncertainties of
   the others are smaller, because the fixed value now counts as known: for a spot of 1,000
-  photons on a background of 10 with the background fixed, that of the photons was 7 % too
-  large in a 13-pixel box, 25 % in a 9-pixel box and 79 % in a 7-pixel box. The fixed
+  photons, 1.3 pixels wide, on a background of 10 with the background fixed, that of the
+  photons was 7 % too large in a 13-pixel box, 25 % in a 9-pixel box and 79 % in a 7-pixel
+  box with `GaussianXYNBS`, and 3, 9 and 21 % with `GaussianXYNB`. The fixed
   parameter reports an uncertainty of 0, and the p-value no longer counts it as fitted.
 - The CRLB is the inverse of the Jacobi-scaled Fisher matrix with no absolute regularizer
   (which made the photon CRLB too small for bright emitters).
@@ -57,13 +58,17 @@ uncertainties and p-values of every model change.
   top-left edge). It placed ROI k (k - 1) boxes along x before, where Float32 lost position
   precision after tens of thousands of ROIs.
 - `AstigmaticXYZNB` fits each ROI a second time from the first fit's end point with z
-  negated and keeps the higher likelihood. With weak astigmatism a single start ended in
-  the mirror-z maximum, z of the wrong sign, for 1 to 12 % of in-range simulated emitters at
-  300 to 1,000 photons. The second start removes those, at 2 to 3.5 times the fit time.
+  negated and keeps the higher likelihood, at 2 to 3.5 times the fit time. With weak
+  astigmatism a single start can stop in the lower, mirrored maximum, z of the wrong sign. A
+  fit whose mirrored maximum is the higher one keeps the wrong sign, as in 0.4.2: with a focal
+  offset of 0.05 µm, 17 % of simulated emitters of 300 photons 0.3 µm from focus on a background
+  of 10, and 7 % at 500 photons (the 3D page has a table).
 - Julia 1.10 is no longer supported; the oldest supported Julia is 1.11.
 - CUDA must be 5.9 or a later 5.x, or 6.5.1 or a later 6.x (0.4.2 allowed 4 and 5), so an
   environment held to an older CUDA cannot install this release. (6.5.0 does not return
   memory freed outside its pool to the driver when a fit synchronizes.)
+- SMLMData must be 0.7.2 or later (0.4.2 allowed 0.7.0): the camera types come from SMLMCore
+  from that version on.
 - Invalid input fails at once: an sCMOS ROI that reaches beyond the camera's sensor throws
   an `ArgumentError`, and under `backend = :gpu` a request that no idle GPU can hold
   errors instead of waiting (even with `gpu_timeout = Inf`), as does a third one-ROI
@@ -114,7 +119,7 @@ uncertainties and p-values of every model change.
   positions. The likelihood, Levenberg-Marquardt fit, stop test, z starts, CRLB and p-value
   are `SplinePSFModel`'s, over both images; CPU, CUDA and AMDGPU.
 - Constraints for a different number of parameters than the model has are refused with an
-  `ArgumentError` (a `BoundsError` before).
+  `ArgumentError` (a `MethodError` before).
 - `fit(Array; variance_map)` accepts a box x box or box x box x n map.
 - A precompile workload compiles the first CPU fit of `GaussianXYNBS` and `SplinePSFModel`
   for both cameras.
@@ -171,8 +176,10 @@ uncertainties and p-values of every model change.
 - Documentation: the bead calibration of `AstigmaticXYZNB` was three lines without code, and
   followed as written it put dye spots up to 62 nm too close to focus in simulations, because
   the Gaussian widths of a real spot depend on its background per photon. The 3D page now
-  matches the bead images to the dye, finds the height of focus, checks the heights on the beads, says when `σ_z` is the
-  scatter, and shows the spline fit, which needs no matching.
+  matches the bead images to the dye, finds the height of focus, checks the heights on the
+  beads, says when `σ_z` is the scatter, and shows the spline fit, which needs no matching.
+  The guides now state the order of the image axes, that an `IdealCamera` takes photoelectrons,
+  and that a cut on `pvalue` drops bright real spots.
 
 ### Removed
 
@@ -186,8 +193,10 @@ uncertainties and p-values of every model change.
 ### Notes
 
 - A custom `PSFModel` must be isbits after Adapt to run on the CPU (POCL); a 3D one, or
-  one whose photon and background bounds should be checked, declares two optional methods
-  (the Custom PSF Models guide).
+  one whose photon and background bounds should be checked, declares two optional methods.
+  Its `compute_pixel_derivatives` returns the expected count and the first derivatives, without
+  the second derivatives of 0.4.2, and its `simple_initialize` an `SVector`. The Custom PSF Models
+  guide lists the methods it needs.
 - CPU results under KernelAbstractions 0.9 and 0.10, and CPU and GPU results, agree to what
   the stop rule allows, not to rounding: each fit stops within about 0.014 CRLB of the
   maximum of its quadratic model, so two fits of one ROI can end a few hundredths of a CRLB

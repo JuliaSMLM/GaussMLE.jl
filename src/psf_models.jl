@@ -48,6 +48,7 @@ julia> fitter = GaussMLEConfig(psf_model = psf);
 # Note
 PSF width is specified in physical units (microns) for camera-independence.
 Internally converted to pixels based on camera pixel size during fitting.
+Give it as a `Float32` (`0.13f0`): a `Float64` model cannot be fitted.
 """
 struct GaussianXYNB{T} <: PSFModel{4, T}
     σ::T  # Microns
@@ -151,7 +152,8 @@ z can fit the same image: set the z bounds to the calibrated range (see the Mode
 
 Spatial calibration parameters are specified in microns for camera-independence.
 Internally, x, y and lateral widths use pixels; z, γ and d remain in microns.
-Ax, Ay, Bx and By are dimensionless.
+Ax, Ay, Bx and By are dimensionless. Build it as `AstigmaticXYZNB{Float32}`: a `Float64`
+model cannot be fitted.
 
 # See also
 The astigmatic PSF model is described in Huang et al., Science 319, 810-813 (2008).

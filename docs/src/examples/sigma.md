@@ -238,20 +238,20 @@ using Statistics
 
 # Anisotropic model - fits sigma_x and sigma_y independently
 fitter = GaussMLEConfig(psf_model = GaussianXYNBSXSY())
-smld, info = fit(data, fitter)
+smld_xy, info = fit(data, fitter)
 
 # Returns Emitter2DFitSigmaXY emitters
 # Fitted PSF widths (distinct from position uncertainties):
-sigma_x_psf = [e.σx for e in smld.emitters]   # Fitted PSF width in x (microns)
-sigma_y_psf = [e.σy for e in smld.emitters]   # Fitted PSF width in y (microns)
+sigma_x_psf = [e.σx for e in smld_xy.emitters]   # Fitted PSF width in x (microns)
+sigma_y_psf = [e.σy for e in smld_xy.emitters]   # Fitted PSF width in y (microns)
 
 # Position uncertainties (CRLB):
-precision_x = [e.σ_x for e in smld.emitters]  # x position uncertainty (microns)
-precision_y = [e.σ_y for e in smld.emitters]   # y position uncertainty (microns)
+precision_x = [e.σ_x for e in smld_xy.emitters]  # x position uncertainty (microns)
+precision_y = [e.σ_y for e in smld_xy.emitters]   # y position uncertainty (microns)
 
 # PSF width uncertainties:
-sigma_sigma_x = [e.σ_σx for e in smld.emitters]  # Uncertainty in fitted σx
-sigma_sigma_y = [e.σ_σy for e in smld.emitters]  # Uncertainty in fitted σy
+sigma_sigma_x = [e.σ_σx for e in smld_xy.emitters]  # Uncertainty in fitted σx
+sigma_sigma_y = [e.σ_σy for e in smld_xy.emitters]  # Uncertainty in fitted σy
 ```
 
 ## Troubleshooting

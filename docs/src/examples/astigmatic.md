@@ -20,19 +20,17 @@ The x and y focal minima occur at z=+γ and z=−γ respectively. For the calibr
 
 ### Parameter Meanings
 
-| Parameter | Description | Typical Values |
-|-----------|-------------|----------------|
-| `σx₀`, `σy₀` | In-focus PSF widths | 0.10-0.15 μm |
-| `γ` | Half-distance between x and y focal planes | 0.1-0.3 μm |
-| `d` | Depth-of-field parameter (scales z dependence) | 0.3-0.6 μm |
-| `Ax`, `Ay` | Cubic correction coefficients | -0.1 to 0.1 |
-| `Bx`, `By` | Quartic correction coefficients | -0.05 to 0.05 |
+| Parameter | Description | Curves shown next | Diffraction spot calibrated below |
+|-----------|-------------|-------------------|-----------------------------------|
+| `σx₀`, `σy₀` | In-focus PSF widths | 0.13 μm | 0.09 μm |
+| `γ` | Half-distance between x and y focal planes | 0.15 μm | 0.18 μm |
+| `d` | Depth-of-field parameter (scales z dependence) | 0.4 μm | 0.28 μm |
+| `Ax`, `Ay` | Cubic correction coefficients | 0.05, -0.05 | 0.24 (`Ax`) |
+| `Bx`, `By` | Quartic correction coefficients | 0.01, -0.01 | 0.31 (`Bx`) |
 
-A calibration can lie outside these ranges: the diffraction spot calibrated below (1.4 NA, 670 nm)
-gives `σx₀` 0.09 μm, `γ` 0.18 μm, `d` 0.28 μm, `Ax` 0.24 and `Bx` 0.31. The check on the beads
-decides whether it is right.
+Measure your own on beads; the check of the heights decides whether they are right.
 
-The focal plane offset `γ` determines the separation between the two astigmatic foci. Larger `γ` gives better z-resolution but reduces the usable z-range.
+The focal plane offset `γ` determines the separation between the two astigmatic foci. A larger `γ` gives a better z precision near focus, not far from it, and reduces the usable z range.
 
 ## PSF Calibration Curve and Shape
 
@@ -41,7 +39,7 @@ The following shows how σx and σy vary with z, along with PSF images at differ
 ```@example astig
 using CairoMakie
 
-# Astigmatic PSF parameters (typical values)
+# Astigmatic PSF parameters
 σx₀, σy₀ = 0.13, 0.13   # in-focus widths (μm)
 Ax, Ay = 0.05, -0.05    # cubic coefficients
 Bx, By = 0.01, -0.01    # quartic coefficients
@@ -183,6 +181,25 @@ precise = @filter(smld, σ_x < 0.020 && σ_y < 0.020 && σ_z < 0.040)
 println("Kept $(length(precise.emitters))/$(length(smld.emitters)) with good 3D precision")
 ```
 
+### Heights of the Wrong Sign
+
+A spot at -z has nearly the image of one at +z with its two widths exchanged. With few photons or
+weak astigmatism the noise can make the image fit better at the mirrored height. Such a fit has z
+of the wrong sign, a finite `σ_z` and in nearly every case a good p-value, so no filter on them
+finds it. The share of such fits, in 20,000 simulated spots 0.3 μm from focus on a background of 10
+per pixel:
+
+| Calibration | 300 photons | 500 photons | 1,000 photons |
+|-------------|-------------|-------------|---------------|
+| `γ` 0.15, `d` 0.4 (this page) | 2.4 % | 0.1 % | 0 % |
+| `γ` 0.1, `d` 0.45 | 11 % | 3 % | 0.1 % |
+| `γ` 0.05, `d` 0.4, `Bx`, `By` 0.3 | 17 % | 7 % | 0.6 % |
+
+Nearer to focus the share is larger: at 0.2 μm it was 4, 14 and 22 % at 300 photons. Simulate your
+own calibration at the photons and background of your movie, with
+[`generate_roi_batch`](@ref) and its `true_params`, and drop with a cut on `photons` the spots
+that are too dim for it.
+
 ## Calibration from Beads
 
 `AstigmaticXYZNB` needs the two width curves of your microscope: `σx₀`, `σy₀`, `Ax`, `Ay`,
@@ -210,28 +227,36 @@ background of the dye need no constant.
 ### The data
 
 `beads` holds one box per bead image and `heights` the height of the bead in each, on the
-stage's own scale: its zero can be anywhere. `spots` holds boxes around single molecules of the
-movie, whose heights are not known. All are in photoelectrons, `gain .* (counts .- offset)`.
+stage's own scale. The zero of that scale can be anywhere, but not its direction: `heights` must
+grow as the bead moves away from the objective, which is the direction of z in the fits. **If the
+objective was moved instead of the sample, and its reading grows toward the sample, use
+`heights = -readings`.** With the wrong direction every fitted z has the wrong sign, and the check
+of the heights below does not show it, because it uses the same readings. Record the beads to at
+least 0.5 μm on both sides of focus.
+
+`spots` holds boxes around single molecules of the movie, whose heights are not known. All images
+are in photoelectrons, `gain .* (counts .- offset)`, with y as the first index and x as the second.
 Here they are simulated, with an astigmatic diffraction spot that is not Gaussian; put your own
-images in their place, and set the pixel size of your camera:
+images in their place, and set the pixel size of your camera and a box about 1.3 μm wide:
 
 ```@example calibration
 using GaussMLE, LsqFit, Statistics
 using MicroscopePSFs, SMLMSim, SMLMData, Random
 
 pixel_size = 0.1                             # μm; a tuple (x, y) for pixels that are not square
-box = 13                                     # side of a box, in pixels
+box = 13                                     # side of a box, in pixels: about 1.3 μm
 
 # Boxes with the camera's pixel size: a plain array would be fitted as 0.1 μm pixels
 camera = IdealCamera(box, box, pixel_size)
-batch(images) = (one = ones(Int32, size(images, 3)); ROIBatch(images, one, one, one, camera))
+as_batch(images) =
+    (one = ones(Int32, size(images, 3)); ROIBatch(images, one, one, one, camera))
 
 # --- The simulation, in place of your images ---
 Random.seed!(1)
 aberration = ZernikeCoefficients(15)
 aberration.phase[6] = 0.4                    # astigmatism
 psf = SplinePSF(ScalarPSF(1.4, 0.67, 1.518; zernike_coeffs = aberration),
-    -1.4:0.05:1.4, -1.4:0.05:1.4, -0.7:0.1:0.7)
+    -1.4:0.05:1.4, -1.4:0.05:1.4, -0.7:0.1:0.7)     # x, y, z; z must reach the farthest bead
 
 # One image per height z above focus, the emitter anywhere in the central pixel
 function simulate(psf, z, photons, background)
@@ -252,16 +277,17 @@ nothing # hide
 
 ### Match the background
 
-Fit the beads and the spots with two free widths. The bead's spot is smallest near focus, which
-gives a first guess of its height. Then add the background that the beads lack:
+The brightest pixel of a bead is brightest near focus, which gives a first guess of the height of
+focus. Fit the beads and the spots with two free widths, then add the background that the beads
+lack:
 
 ```@example calibration
 free_widths(images) =
-    first(fit(batch(images), GaussMLEConfig(psf_model = GaussianXYNBSXSY()))).emitters
+    first(fit(as_batch(images), GaussMLEConfig(psf_model = GaussianXYNBSXSY()))).emitters
 bead_fits, spot_fits = free_widths(beads), free_widths(spots)
 
-area(h) = median(e.σx * e.σy for e in bead_fits[heights .== h])
-near_focus = argmin(area, unique(heights))
+peak(h) = median(maximum(beads[:, :, k]) for k in findall(==(h), heights))
+near_focus = argmax(peak, unique(heights))
 used = abs.(heights .- near_focus) .<= 0.5   # μm: the heights of the movie and 0.1 more
 
 bead_photons = median(e.photons for e in bead_fits[used])
@@ -311,7 +337,7 @@ Fit the matched beads with the calibration and compare with the heights you set.
 the height above focus:
 
 ```@example calibration
-checked = first(fit(batch(matched), GaussMLEConfig(; psf_model))).emitters
+checked = first(fit(as_batch(matched), GaussMLEConfig(; psf_model))).emitters
 for stage in unique(heights[used])[1:2:end]
     error = median(e.z for e in checked[heights[used] .== stage]) - (stage - focus)
     println("z = ", round(stage - focus; digits = 2), " μm: error ",
@@ -365,7 +391,7 @@ astigmatic = GaussMLEConfig(; psf_model)
 for z in (-0.4, -0.2, 0.0, 0.2, 0.4)
     dye = simulate(psf, fill(z, 500), fill(1500.0, 500), 10.0)
     for (name, fitter) in ("matched calibration" => astigmatic, "spline" => spline)
-        fits = first(fit(batch(dye), fitter)).emitters
+        fits = first(fit(as_batch(dye), fitter)).emitters
         error = median(e.z for e in fits) - z
         println("z = ", z, " μm, ", name, ": error ", round(1000 * error; digits = 1), " nm")
     end
@@ -375,16 +401,6 @@ end
 Here the spline is the PSF that made the spots, the best case; a measured PSF adds its own error.
 Use the spline when you need heights better than about 20 nm, a `σ_z` you can use as it stands,
 or spots of very different brightness in one calibration.
-
-## Typical Values by Setup
-
-| Setup | γ (μm) | d (μm) | Notes |
-|-------|--------|--------|-------|
-| Weak astigmatism | 0.1-0.15 | 0.4-0.5 | ~1 μm z-range |
-| Standard | 0.15-0.25 | 0.35-0.45 | ~0.8 μm z-range |
-| Strong astigmatism | 0.25-0.35 | 0.3-0.4 | ~0.6 μm z-range |
-
-Stronger astigmatism (larger γ) improves z precision but reduces the usable z range.
 
 ## Z Localization Precision
 
@@ -417,7 +433,9 @@ for target_z in [-0.3, 0.0, 0.3]
 end
 ```
 
-Z precision is typically 2-3x worse than xy precision for astigmatic fitting.
+Here `σ_z` is 3 to 6 times the uncertainty of x and y. Within 0.4 μm of focus it was 2.5 to 4 times
+with strong astigmatism (`γ` 0.3, `d` 0.35), the least at focus, and 4 to 10 times with weak
+(`γ` 0.1, `d` 0.45), the most at focus.
 
 ## Next Steps
 
