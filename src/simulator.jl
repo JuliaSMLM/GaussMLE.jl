@@ -350,6 +350,8 @@ function _generate_single_roi!(
         cam_i = i + y_corner - 1
         cam_j = j + x_corner - 1
         qe = camera.qe isa Number ? camera.qe : camera.qe[cam_i, cam_j]
+        # A pixel marked dead in the map (`_live_pixels`) detects nothing
+        camera.qe isa Number || _positive_finite(qe) || (qe = zero(qe))
         signal_electrons = Float32(_poisson_counts(expected_photons, params, qe))
 
         # Add readout noise (Gaussian, in electrons)

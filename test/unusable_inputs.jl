@@ -56,8 +56,8 @@ using GaussMLE: StaticArrays.SVector
 
     @testset "a pixel without a calibration is left out of the fit" begin
         # A gain of 0 gave 0 electrons whatever the pixel recorded, as if it were a dark pixel:
-        # beside a spot it moved the position by twice its uncertainty, with p near 1. The
-        # pixel is at the center of the spot or at the ROI's corner, and reads low or high.
+        # beside a spot it moved the position by twice its uncertainty. The pixel is at the
+        # center of the spot or at the ROI's corner, and reads low or high.
         n = 2000
         truth = repeat(Float32[6, 6, 1000, 10], 1, n)
         batch = generate_roi_batch(
@@ -69,14 +69,24 @@ using GaussMLE: StaticArrays.SVector
         )
         whole, _ = fit_with(batch.data, scmos(0.5f0))
         rms(smld) = sqrt(sum(e -> Float64(e.σ_x)^2, smld.emitters) / n)
-        for pixel in ((6, 7), (1, 1)), raw in (0.0f0, 65535.0f0, NaN32),
-                (bad_gain, bad_offset) in ((0.0f0, 100.0f0), (NaN32, 100.0f0), (0.5f0, Inf32))
+        # `value` everywhere but at the pixel, which `mark` marks
+        marked(value, mark, pixel) = (map = fill(value, 64, 64); map[pixel...] = mark; map)
+        # (test/gpu/dead_pixels.jl has the same cases on the GPU; `nothing` leaves the counts)
+        for pixel in ((6, 7), (1, 1)), raw in (nothing, 0.0f0, 65535.0f0, NaN32, Inf32),
+                (name, value, mark) in (
+                    (:gain, 0.5f0, 0.0f0), (:gain, 0.5f0, NaN32), (:gain, 0.5f0, Inf32),
+                    (:qe, 0.8f0, 0.0f0), (:qe, 0.8f0, NaN32), (:qe, 0.8f0, Inf32),
+                    (:offset, 100.0f0, NaN32), (:offset, 100.0f0, Inf32),
+                    (:readnoise, 1.0f0, NaN32), (:readnoise, 1.0f0, Inf32),
+                )
             data = copy(batch.data)
-            data[pixel..., :] .= raw
-            gain, offset = fill(0.5f0, 64, 64), fill(100.0f0, 64, 64)
-            gain[pixel...], offset[pixel...] = bad_gain, bad_offset
+            raw === nothing || (data[pixel..., :] .= raw)
+            values = merge(
+                (offset = 100.0f0, gain = 0.5f0, qe = 0.8f0, readnoise = 1.0f0),
+                NamedTuple{(name,)}((marked(value, mark, pixel),))
+            )
             camera = SCMOSCamera(
-                64, 64, 0.1f0, fill(1.0f0, 64, 64); offset, gain, qe = 1.0f0
+                64, 64, 0.1f0, values.readnoise; values.offset, values.gain, values.qe
             )
             smld, info = fit_with(data, camera)
             x = [Float64(e.x) for e in smld.emitters]
@@ -101,6 +111,68 @@ using GaussMLE: StaticArrays.SVector
         @test smld.emitters[1].pvalue > 0 && isfinite(smld.emitters[1].σ_x)
         @test smld.emitters[2].pvalue == 0 && smld.emitters[2].σ_x == Inf
         @test info.n_converged == 1
+
+        # The fit does not use the quantum efficiency: one number for the chip marks no pixel
+        for qe in (0.0f0, NaN32)
+            camera = SCMOSCamera(
+                64, 64, 0.1f0, fill(1.0f0, 64, 64); offset = 100.0f0, gain = 0.5f0, qe
+            )
+            smld, _ = fit_with(batch.data, camera)
+            @test [e.x for e in smld.emitters] == [e.x for e in whole.emitters]
+            @test [e.σ_x for e in smld.emitters] == [e.σ_x for e in whole.emitters]
+        end
+
+        # A dead pixel can have any read noise: a reader of camera files gives one of stored
+        # gain 0 an infinite gain and read noise. At a live pixel a negative one is an error.
+        with_noise(readnoise; calibration...) = SCMOSCamera(
+            64, 64, 0.1f0, readnoise; offset = 100.0f0, gain = 0.5f0, calibration...
+        )
+        marks = (
+            (; gain = marked(0.5f0, Inf32, (6, 7))), (; qe = marked(0.8f0, NaN32, (6, 7))),
+            (; offset = marked(100.0f0, NaN32, (6, 7))),
+        )
+        for calibration in marks, noise in (NaN32, Inf32, -1.0f0)
+            known, _ = fit_with(batch.data, with_noise(ones(Float32, 64, 64); calibration...))
+            unknown, _ = fit_with(
+                batch.data, with_noise(marked(1.0f0, noise, (6, 7)); calibration...)
+            )
+            @test [e.x for e in unknown.emitters] == [e.x for e in known.emitters]
+            @test [e.σ_x for e in unknown.emitters] == [e.σ_x for e in known.emitters]
+            @test [e.pvalue for e in unknown.emitters] == [e.pvalue for e in known.emitters]
+        end
+        elsewhere = with_noise(
+            marked(1.0f0, -1.0f0, (1, 2)); gain = marked(0.5f0, 0.0f0, (6, 7))
+        )
+        @test_throws "-1.0 at row 1, column 2" fit_with(batch.data, elsewhere)
+        for bad in (NaN32, Inf32, -1.0f0)
+            @test_throws "read noise" fit_with(batch.data, with_noise(bad))
+        end
+
+        # Whatever the read noise at a dead pixel, also where no ROI lies
+        for pixel in ((6, 7), (40, 40)), noise in (1.0f20, floatmax(Float32))
+            camera = with_noise(
+                marked(1.0f0, noise, pixel); gain = marked(0.5f0, 0.0f0, pixel)
+            )
+            smld, info = fit_with(batch.data, camera)
+            @test info.n_converged == n && all(e -> isfinite(e.σ_x), smld.emitters)
+        end
+
+        # A camera and images in whole numbers: the value that stands in for a dead pixel at the
+        # start is a mean, which is none
+        counts = round.(Int, (batch.data .- 100) ./ 2)
+        whole_numbers(; maps...) =
+            SCMOSCamera(64, 64, 1, 1; offset = 100, gain = 1, qe = 1, maps...)
+        mask = ones(Int, 64, 64)
+        mask[6, 7] = 0
+        fits = map(((; gain = mask), (; qe = mask))) do maps
+            data = ROIBatch(
+                counts .+ 100, batch.x_corners, batch.y_corners, batch.frame_indices,
+                whole_numbers(; maps...)
+            )
+            fit(data; psf_model = GaussianXYNB(1.3f0), backend = :cpu)[1].emitters
+        end
+        @test [e.x for e in fits[1]] == [e.x for e in fits[2]]
+        @test all(e -> isfinite(e.σ_x), fits[2])
 
         # One number for the whole camera leaves no pixel to fit
         nothing_left(; gain = 0.5f0, offset = 100.0f0) = ROIBatch(

@@ -40,7 +40,7 @@ function _validate_roi_corners(
     return nothing
 end
 
-function validate_fit_input(data::AbstractArray{T, 3}) where {T}
+function validate_fit_input(data::AbstractArray{T, 3}; finite::Bool = true) where {T}
     # Check for empty data
     if isempty(data)
         throw(ArgumentError("Input data array is empty"))
@@ -59,7 +59,7 @@ function validate_fit_input(data::AbstractArray{T, 3}) where {T}
     end
 
     # Check for NaN or Inf values
-    if any(!isfinite, data)
+    if finite && any(!isfinite, data)
         throw(ArgumentError("Input data contains NaN or Inf values"))
     end
 
@@ -81,7 +81,7 @@ end
 
 # A calibration given as one number must give every pixel a count in electrons.
 function _validate_calibration(camera, what::AbstractString = "the camera")
-    (camera.gain isa Real && !_good_gain(camera.gain)) && throw(
+    (camera.gain isa Real && !_positive_finite(camera.gain)) && throw(
         ArgumentError("$what's gain must be finite and positive (e-/ADU), got $(camera.gain)")
     )
     (camera.offset isa Real && !isfinite(camera.offset)) && throw(
@@ -90,36 +90,44 @@ function _validate_calibration(camera, what::AbstractString = "the camera")
     return nothing
 end
 
-_good_gain(g) = isfinite(g) && g > zero(g)
-_at(value::Real, y, x) = value
-_at(map::AbstractMatrix, y, x) = map[y, x]
-_calibrated(camera, y, x) =
-    _good_gain(_at(camera.gain, y, x)) && isfinite(_at(camera.offset, y, x))
+_positive_finite(v) = isfinite(v) && v > zero(v)
+
+# The live pixels of an SCMOSCamera, or `nothing` where all are. A value in one of its maps marks
+# a dead one: an offset or a read noise that is not finite, or a gain or a quantum efficiency that
+# is not finite and positive. (A gain of 0 turns every reading into 0 electrons, a dark pixel
+# measured to its read noise.) No fit uses the quantum efficiency, so one number for the whole
+# chip marks no pixel.
+function _live_pixels(camera::SMLMData.SCMOSCamera)
+    offset, gain, readnoise = camera.offset, camera.gain, camera.readnoise
+    qe = camera.qe isa Real ? one(camera.qe) : camera.qe
+    all(_positive_finite, gain) && all(_positive_finite, qe) && all(isfinite, offset) &&
+        all(isfinite, readnoise) && return nothing
+    live = trues(length(camera.pixel_edges_y) - 1, length(camera.pixel_edges_x) - 1)
+    live .= _positive_finite.(gain) .& _positive_finite.(qe) .& isfinite.(offset) .&
+        isfinite.(readnoise)
+    return live
+end
 
 # Read-noise variance (electrons^2) that leaves a pixel no weight in a fit.
 const _NO_WEIGHT_VARIANCE = 1.0f10
 
-# Takes the pixels without a calibration out of a batch's fits: dead or uncalibrated ones,
-# whose offset is not finite or whose gain is not finite and positive. (A gain of 0 turns every
-# reading into 0 electrons, a dark pixel measured to its read noise.) Each gets a variance
-# that leaves it no weight, and, for the start, which does not weigh pixels, the mean of the
-# nearest calibrated pixels of its ROI. Changes `electrons` and `variance_map`; returns the
-# number of such pixels in each ROI, which the p-value leaves out, or `nothing` without any.
-function _mask_uncalibrated!(electrons, variance_map, batch::ROIBatch)
-    camera = batch.camera
-    all(_good_gain, camera.gain) && all(isfinite, camera.offset) && return nothing
+# Takes the dead pixels of the camera (`live`, from `_live_pixels`) out of a batch's fits. They
+# have no weight in the variance map (`extract_variance_map`); for the start, which does not weigh
+# pixels, each gets the mean of the nearest live pixels of its ROI. Changes `electrons`; returns
+# the number of dead pixels in each ROI, which the p-value leaves out, or `nothing` without any.
+_mask_dead!(::Array{Float32, 3}, ::Nothing, ::ROIBatch) = nothing
+function _mask_dead!(electrons::Array{Float32, 3}, live::AbstractMatrix{Bool}, batch::ROIBatch)
     box = size(electrons, 1)
     masked = zeros(Int, size(electrons, 3))
     for k in eachindex(masked)
         y0, x0 = batch.y_corners[k] - 1, batch.x_corners[k] - 1
         for j in 1:box, i in 1:box
-            _calibrated(camera, y0 + i, x0 + j) && continue
+            live[y0 + i, x0 + j] && continue
             masked[k] += 1
-            variance_map[y0 + i, x0 + j] = _NO_WEIGHT_VARIANCE
             total, count = 0.0, 0
             for r in 1:(box - 1)
                 for q in max(1, j - r):min(box, j + r), p in max(1, i - r):min(box, i + r)
-                    _calibrated(camera, y0 + p, x0 + q) || continue
+                    live[y0 + p, x0 + q] || continue
                     total += electrons[p, q, k]
                     count += 1
                 end
@@ -140,27 +148,34 @@ function _drop_masked_fits!(uncertainties, covariances, chi2, converged, masked,
     return _mark_unfitted!(uncertainties, covariances, chi2, converged)
 end
 
-# Helper to extract variance map from SMLMData.SCMOSCamera
-function extract_variance_map(camera::SMLMData.SCMOSCamera, ::Type{T}) where {T}
-    # SMLMData uses 'readnoise' field (std dev), we need variance (readnoise²)
-    # Handle both scalar and matrix readnoise. A negative or non-finite read noise is
-    # refused before squaring, which would hide its sign.
-    k = findfirst(r -> !(isfinite(r) && r >= zero(r)), camera.readnoise)
-    k === nothing || throw(
+# The variance map of an SCMOSCamera, readnoise^2 (its `readnoise` is a standard deviation) for
+# every pixel of the sensor, with no weight for the dead ones (`live`, from `_live_pixels`). A
+# negative read noise at a live pixel is refused here: its square would hide the sign.
+function extract_variance_map(
+        camera::SMLMData.SCMOSCamera, ::Type{T}, live = _live_pixels(camera);
+        what::AbstractString = "camera"
+    ) where {T}
+    readnoise = camera.readnoise
+    refuse(r, place) = throw(
         ArgumentError(
-            "camera read noise $(camera.readnoise[k]) is not finite and non-negative \
+            "$what read noise $r$place is not finite and non-negative \
             (readnoise is the standard deviation in electrons)"
         )
     )
-    variance = camera.readnoise .^ 2
-    if variance isa Real
-        # Scalar readnoise: expand to full sensor matrix
-        ny = length(camera.pixel_edges_y) - 1
-        nx = length(camera.pixel_edges_x) - 1
-        return fill(T(variance), ny, nx)
+    if readnoise isa Real
+        isfinite(readnoise) && readnoise >= 0 || refuse(readnoise, "")
+        variance = fill(
+            T(readnoise^2), length(camera.pixel_edges_y) - 1, length(camera.pixel_edges_x) - 1
+        )
     else
-        return T.(variance)
+        for k in findall(<(0), readnoise)
+            live === nothing || live[k] || continue
+            refuse(readnoise[k], " at row $(k[1]), column $(k[2])")
+        end
+        variance = T.(readnoise .^ 2)
     end
+    live === nothing || (variance[.!live] .= _NO_WEIGHT_VARIANCE)
+    return variance
 end
 
 """
@@ -337,7 +352,7 @@ _n_fitted(c::ParameterConstraints, ::Integer) = count(c.lower .!= c.upper)
 # over a fit's pixels, against chi-squared with `df` degrees of freedom. `ccdf` keeps the
 # upper tail exact where `1 - cdf` rounds to zero in Float32. An empty batch can have boxes of
 # 0 pixels, for which there is no distribution.
-# `masked` pixels of a fit (`_mask_uncalibrated!`) add nothing to its statistic and do not count.
+# `masked` pixels of a fit (`_mask_dead!`) add nothing to its statistic and do not count.
 function _gof_pvalues(chi2::AbstractVector{Float32}, df::Integer, masked = nothing)
     isempty(chi2) && return Float32[]
     if masked !== nothing
@@ -1172,7 +1187,8 @@ function fit(
     t0 = time_ns()
 
     _validate_calibration(roi_batch.camera)
-    variance_map = extract_variance_map(roi_batch.camera, Float32)
+    live = _live_pixels(roi_batch.camera)
+    variance_map = extract_variance_map(roi_batch.camera, Float32, live)
     # Checked here too, before to_electrons indexes the calibration at the corners.
     _validate_roi_corners(
         size(roi_batch.data, 1), roi_batch.x_corners, roi_batch.y_corners,
@@ -1180,14 +1196,18 @@ function fit(
     )
 
     # Preprocess: ADU → electrons using per-pixel calibration at ROI positions
-    data_electrons = to_electrons(
-        roi_batch.data, roi_batch.camera, roi_batch.x_corners, roi_batch.y_corners
+    # (a new array, on the host)
+    data_f32 = convert(
+        Array{Float32, 3},
+        to_electrons(
+            roi_batch.data, roi_batch.camera, roi_batch.x_corners, roi_batch.y_corners
+        )
     )
-    masked = _mask_uncalibrated!(data_electrons, variance_map, roi_batch)
+    masked = _mask_dead!(data_f32, live, roi_batch)
 
-    n_fits = size(data_electrons, 3)
+    n_fits = size(data_f32, 3)
     n_params = length(fitter.psf_model)
-    box_size = size(data_electrons, 1)
+    box_size = size(data_f32, 1)
 
     # Convert the model using its camera pixel geometry.
     psf_pixels = _model_for_camera(fitter.psf_model, roi_batch.camera)
@@ -1202,10 +1222,7 @@ function fit(
     # SCMOSCamera: Poisson + readnoise variance
     use_scmos = Val(true)
 
-    # Use unified kernel on CPU/GPU (data already in electrons)
-    data_f32 = convert(Array{Float32, 3}, data_electrons)
-
-    # Run MLE kernel with batching
+    # Run MLE kernel with batching (data already in electrons)
     actual_backend, device_id, actual_batch_size, actual_n_batches = _run_mle_kernel!(
         results, uncertainties, covariances, chi2,
         data_f32, psf_pixels, use_scmos, variance_map, roi_batch.x_corners,
@@ -1283,11 +1300,12 @@ with an `IdealCamera` give a warning: after a background was subtracted the unce
 too small, so add it back before the fit. A parameter held fixed (equal lower and upper bounds)
 counts as known: it reports an uncertainty of 0, and those of the others assume its value.
 A ROI with a NaN or infinite pixel reports `Inf` uncertainties and a p-value of 0; the other
-ROIs are not affected. A pixel of an `SCMOSCamera` whose gain is not finite and positive, or
-whose offset is not finite, is left out of the fit, so mark a dead pixel with a gain of 0 or
-`NaN`; a ROI with more than half of its pixels left out has no fit, as with a NaN pixel. A camera
-whose pixels are not evenly spaced throws an `ArgumentError`. A batch without ROIs returns a
-`BasicSMLD` without emitters.
+ROIs are not affected. A dead pixel of an `SCMOSCamera` is left out of the fit, whatever the image
+holds there: one whose gain or quantum efficiency (`qe`) in a map is not finite and positive, such
+as 0 or `NaN`, or whose offset or read noise in a map is not finite. A ROI with more than half of
+its pixels left out has no fit, as with a NaN pixel. The quantum efficiency is not used
+otherwise. A camera whose pixels are not evenly spaced throws an `ArgumentError`. A batch
+without ROIs returns a `BasicSMLD` without emitters.
 
 # Examples
 Fit 10 simulated ROIs on the CPU:

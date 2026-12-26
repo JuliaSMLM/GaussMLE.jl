@@ -173,9 +173,12 @@ have to be right, because a wrong one gives wrong results, some without a warnin
   was below 0.01. Give an `IdealCamera` fit half the photoelectrons. The uncertainties of the
   positions are then right (within 2 % in the same simulations); `photons`, `bg` and their
   uncertainties come out halved, so double them.
-- **Dead pixels of an sCMOS camera.** Mark them in the gain map with a gain of 0 or `NaN`. The fit
-  leaves such a pixel out, whatever it recorded, and the uncertainties say what that costs. A ROI
-  with more than half of its pixels left out has no fit: a p-value of 0 and infinite uncertainties.
+- **Dead and hot pixels of an sCMOS camera.** Mark them with 0 or `NaN` in the gain map or in the
+  map of the quantum efficiency (`qe`). A value that is not finite in the map of the offset or the
+  read noise marks its pixel too. The fit leaves such a pixel out, whatever it recorded, and the
+  uncertainties say what that costs. A ROI with more than half of its pixels left out has no fit: a
+  p-value of 0 and infinite uncertainties. The fit has no other use for the quantum efficiency, so
+  one number for the whole chip marks no pixel.
 - **The corners.** `x_corners` and `y_corners` are the column and the row, counted from 1, of each
   ROI's first pixel on the camera. Positions are in the camera's own microns: the center of
   column `c` is at `camera.pixel_edges_x[1] + (c - 0.5) * pixel_size`, and that first edge is 0
