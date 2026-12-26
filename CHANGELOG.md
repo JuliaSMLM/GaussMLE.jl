@@ -7,6 +7,8 @@ Releases before this file are described on the GitHub releases page.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 ### Changed: what existing settings and outputs mean
 
 The way `fit` is called is unchanged (apart from the `device` keyword, removed below), but
@@ -46,8 +48,8 @@ uncertainties and p-values of every model change.
 - A fit whose x, y, z or fitted width ends on a bound, or whose Fisher matrix is singular to
   working precision, reports infinite uncertainties and zero covariances. A width stopped at
   its limit of 5 pixels (or 0.3) came back as an ordinary result with a small uncertainty. So
-  does a fit whose photon count ends on its bound: an empty ROI came back as a spot of 1 photon in
-  the center of its box, with an uncertainty of 178 nm (11 pixels of 0.1 µm) and a p-value of 1.
+  does a fit whose photon count ends on its bound: an empty ROI came back as a spot of 100 photons in
+  the center of its box, with an uncertainty of 13.5 nm (11 pixels of 0.1 µm).
 - An sCMOS pixel whose gain is not finite and positive, or whose offset is not finite, is left out
   of the fit, so a gain map can mark dead pixels with 0 or `NaN`. A pixel of zero gain counted as a
   dark one: beside the center of a 1,000-photon spot it moved the position by 14 nm at a stated
@@ -57,8 +59,8 @@ uncertainties and p-values of every model change.
 - `fit` warns about negative counts with an `IdealCamera`. After a background is subtracted the
   uncertainties are too small (0.71 of the scatter at 300 photons, 5 photons per pixel subtracted
   and 1 left); adding it back before the fit makes them right.
-- `fit` and `generate_roi_batch` refuse a camera whose pixels are not evenly spaced; one column of
-  another width put positions up to 20 nm off on a 64-pixel camera.
+- `fit` and `generate_roi_batch` refuse a camera whose pixels are not evenly spaced; one column
+  0.05 µm wider than the others put the positions beyond it 50 nm off.
 - `generate_roi_batch` throws an `ArgumentError` for parameters that give a pixel a negative or
   non-finite expected count, which became a count of 0, and for an `n_rois` that differs from the
   number of columns of `true_params`, which was ignored.
