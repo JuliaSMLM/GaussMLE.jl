@@ -197,7 +197,7 @@ uncertainties and p-values of every model change.
 - The lowest StatsAPI version allowed is 1.1, the first that defines `fit`. With 1.0, which was
   allowed before, `GaussMLE.fit` was a function of its own, not a method of `StatsAPI.fit`.
 - Documentation: the bead calibration of `AstigmaticXYZNB` was three lines without code, and
-  followed as written it put dye spots up to 62 nm too close to focus in simulations, because
+  followed as written it put dye spots up to 61 nm too close to focus in simulations, because
   the Gaussian widths of a real spot depend on its background per photon. The 3D page now
   matches the bead images to the dye, finds the height of focus, checks the heights on the
   beads, says when `σ_z` is the scatter, and shows the spline fit, which needs no matching.
