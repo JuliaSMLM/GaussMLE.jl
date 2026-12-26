@@ -71,14 +71,16 @@ using GaussMLE: StaticArrays.SVector
         rms(smld) = sqrt(sum(e -> Float64(e.σ_x)^2, smld.emitters) / n)
         # `value` everywhere but at the pixel, which `mark` marks
         marked(value, mark, pixel) = (map = fill(value, 64, 64); map[pixel...] = mark; map)
-        for pixel in ((6, 7), (1, 1)), raw in (0.0f0, 65535.0f0, NaN32),
+        # (test/gpu/dead_pixels.jl has the same cases on the GPU; `nothing` leaves the counts)
+        for pixel in ((6, 7), (1, 1)), raw in (nothing, 0.0f0, 65535.0f0, NaN32, Inf32),
                 (name, value, mark) in (
-                    (:gain, 0.5f0, 0.0f0), (:gain, 0.5f0, NaN32), (:offset, 100.0f0, Inf32),
-                    (:qe, 0.8f0, 0.0f0), (:qe, 0.8f0, NaN32),
-                    (:readnoise, 1.0f0, Inf32), (:readnoise, 1.0f0, NaN32),
+                    (:gain, 0.5f0, 0.0f0), (:gain, 0.5f0, NaN32), (:gain, 0.5f0, Inf32),
+                    (:qe, 0.8f0, 0.0f0), (:qe, 0.8f0, NaN32), (:qe, 0.8f0, Inf32),
+                    (:offset, 100.0f0, NaN32), (:offset, 100.0f0, Inf32),
+                    (:readnoise, 1.0f0, NaN32), (:readnoise, 1.0f0, Inf32),
                 )
             data = copy(batch.data)
-            data[pixel..., :] .= raw
+            raw === nothing || (data[pixel..., :] .= raw)
             values = merge(
                 (offset = 100.0f0, gain = 0.5f0, qe = 0.8f0, readnoise = 1.0f0),
                 NamedTuple{(name,)}((marked(value, mark, pixel),))
