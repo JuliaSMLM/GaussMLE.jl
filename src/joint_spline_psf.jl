@@ -78,10 +78,10 @@ pair by the corners alone:
   camera-2 pixels: the centre of ROI 1 mapped to camera 2, minus the centre of ROI 2), so a
   caller who knows how the ROIs were placed can apply a limit of its own.
 - Fitted, with infinite uncertainties, as a fit on a position bound is: a fit whose emitter
-  ends so far from a ROI's centre, in an image that receives light, that some pixel of
-  that ROI is beyond the image's table (zero beyond `lateral_range` plus about one pixel).
-  With a box as wide as the table reaches, that includes an emitter in the outermost
-  pixels of a sensor.
+  ends so far from a ROI's centre, in an image that receives light, that the pixels of that
+  ROI beyond the image's table (zero beyond `lateral_range` plus about one pixel) can have
+  shifted it by more than half its uncertainty. With a box as wide as the table reaches,
+  that can include an emitter in the outermost pixels of a sensor.
 
 An image with zero transmission holds no light of the emitter: its table need not reach
 the box and its ROI is not judged for a cut-off PSF. If it is the second image, its ROI may
