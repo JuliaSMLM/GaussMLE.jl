@@ -69,15 +69,20 @@ using GaussMLE: StaticArrays.SVector
         )
         whole, _ = fit_with(batch.data, scmos(0.5f0))
         rms(smld) = sqrt(sum(e -> Float64(e.σ_x)^2, smld.emitters) / n)
+        # `value` everywhere but at the pixel, which `mark` marks
+        marked(value, mark, pixel) = (map = fill(value, 64, 64); map[pixel...] = mark; map)
         for pixel in ((6, 7), (1, 1)), raw in (0.0f0, 65535.0f0, NaN32),
-                (bad_gain, bad_offset) in ((0.0f0, 100.0f0), (NaN32, 100.0f0), (0.5f0, Inf32))
+                (name, value, mark) in (
+                    (:gain, 0.5f0, 0.0f0), (:gain, 0.5f0, NaN32), (:offset, 100.0f0, Inf32),
+                    (:qe, 0.8f0, 0.0f0), (:qe, 0.8f0, NaN32),
+                )
             data = copy(batch.data)
             data[pixel..., :] .= raw
-            gain, offset = fill(0.5f0, 64, 64), fill(100.0f0, 64, 64)
-            gain[pixel...], offset[pixel...] = bad_gain, bad_offset
-            camera = SCMOSCamera(
-                64, 64, 0.1f0, fill(1.0f0, 64, 64); offset, gain, qe = 1.0f0
+            calibration = merge(
+                (offset = 100.0f0, gain = 0.5f0, qe = 0.8f0),
+                NamedTuple{(name,)}((marked(value, mark, pixel),))
             )
+            camera = SCMOSCamera(64, 64, 0.1f0, fill(1.0f0, 64, 64); calibration...)
             smld, info = fit_with(data, camera)
             x = [Float64(e.x) for e in smld.emitters]
             mean_x = sum(x) / n
@@ -101,6 +106,39 @@ using GaussMLE: StaticArrays.SVector
         @test smld.emitters[1].pvalue > 0 && isfinite(smld.emitters[1].σ_x)
         @test smld.emitters[2].pvalue == 0 && smld.emitters[2].σ_x == Inf
         @test info.n_converged == 1
+
+        # The fit does not use the quantum efficiency: one number for the chip marks no pixel
+        for qe in (0.0f0, NaN32)
+            camera = SCMOSCamera(
+                64, 64, 0.1f0, fill(1.0f0, 64, 64); offset = 100.0f0, gain = 0.5f0, qe
+            )
+            smld, _ = fit_with(batch.data, camera)
+            @test [e.x for e in smld.emitters] == [e.x for e in whole.emitters]
+            @test [e.σ_x for e in smld.emitters] == [e.σ_x for e in whole.emitters]
+        end
+
+        # A dead pixel can have no read noise either; at any other pixel that is an error
+        noise = marked(1.0f0, NaN32, (6, 7))
+        with_noise(readnoise; calibration...) = SCMOSCamera(
+            64, 64, 0.1f0, readnoise; offset = 100.0f0, gain = 0.5f0, calibration...
+        )
+        for calibration in (
+                (; gain = marked(0.5f0, 0.0f0, (6, 7))), (; qe = marked(0.8f0, NaN32, (6, 7))),
+                (; offset = marked(100.0f0, NaN32, (6, 7))),
+            )
+            known, _ = fit_with(batch.data, with_noise(ones(Float32, 64, 64); calibration...))
+            unknown, _ = fit_with(batch.data, with_noise(noise; calibration...))
+            @test [e.x for e in unknown.emitters] == [e.x for e in known.emitters]
+            @test [e.σ_x for e in unknown.emitters] == [e.σ_x for e in known.emitters]
+            @test [e.pvalue for e in unknown.emitters] == [e.pvalue for e in known.emitters]
+        end
+        for bad in (NaN32, Inf32, -1.0f0)
+            elsewhere = with_noise(
+                marked(1.0f0, bad, (1, 1)); gain = marked(0.5f0, 0.0f0, (6, 7))
+            )
+            @test_throws "read noise" fit_with(batch.data, elsewhere)
+        end
+        @test_throws "read noise" fit_with(batch.data, with_noise(NaN32))
 
         # One number for the whole camera leaves no pixel to fit
         nothing_left(; gain = 0.5f0, offset = 100.0f0) = ROIBatch(

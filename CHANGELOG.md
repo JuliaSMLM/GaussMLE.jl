@@ -53,9 +53,13 @@ uncertainties and p-values of every model change.
 - An sCMOS pixel whose gain is not finite and positive, or whose offset is not finite, is left out
   of the fit, so a gain map can mark dead pixels with 0 or `NaN`. A pixel of zero gain counted as a
   dark one: beside the center of a 1,000-photon spot it moved the position by 14 nm at a stated
-  uncertainty of 6 nm, with a p-value near 1. A ROI with more than half of its pixels left out has a
-  p-value of 0 and infinite uncertainties; a camera with such a gain or offset as its one number
-  is refused.
+  uncertainty of 6 nm, with a p-value near 1. A map of the quantum efficiency marks pixels the same
+  way; the fit did not read it, so a hot pixel marked only there stayed in. A marked pixel may have a
+  read noise of `NaN`, which is refused at any other pixel. A ROI with more than half of its pixels
+  left out has a p-value of 0 and infinite uncertainties; a camera with such a gain or offset as its
+  one number is refused, and one number for the quantum efficiency has no effect.
+- `generate_roi_batch` takes a pixel marked with `NaN` in a map of the quantum efficiency as one that
+  detects nothing; it stopped with a `DomainError`.
 - `fit` warns about negative counts with an `IdealCamera`. After a background is subtracted the
   uncertainties are too small (0.71 of the scatter at 300 photons, 5 photons per pixel subtracted
   and 1 left); adding it back before the fit makes them right.

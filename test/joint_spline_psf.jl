@@ -211,7 +211,7 @@ else
             @test GaussMLE._uniform_pixel_grid(exact)[2][1] ≈ 0.1
             # A gain that is not finite and positive, and counts that are not finite after
             # the camera calibration
-            scmos_pair(gain2, offset2 = 0.0f0) = (
+            scmos_pair(gain2, offset2 = 0.0f0, qe2 = 1.0f0) = (
                 ROIBatch(
                     b1.data, b1.x_corners, b1.y_corners, frames,
                     SCMOSCamera(
@@ -224,7 +224,7 @@ else
                     camera = SCMOSCamera(
                         Float32.(joint_edges(65, 64, 0.12)),
                         Float32.(joint_edges(1, 128, 0.12));
-                        readnoise = 1.0f0, offset = offset2, gain = gain2, qe = 1.0f0
+                        readnoise = 1.0f0, offset = offset2, gain = gain2, qe = qe2
                     )
                 ),
             )
@@ -233,14 +233,18 @@ else
             @test_throws "view 2's camera's gain" fit(scmos_pair(NaN32), fitter)
             @test_throws "view 2's camera's offset" fit(scmos_pair(1.0f0, NaN32), fitter)
             @test_throws "view 2: ROI 1 has the count" fit(scmos_pair(1.0f38), fitter)
-            # One pixel of the second image without a gain is left out of the fits: the ROIs
-            # that cover it keep their fit, and the others do not change
-            gain2 = ones(Float32, 128, 64)
-            whole2, _ = fit(scmos_pair(gain2), fitter)
+            # One pixel of the second image marked dead, in the gain map or in that of the
+            # quantum efficiency, is left out of the fits: the ROIs that cover it keep their
+            # fit, and the others do not change
+            map2 = ones(Float32, 128, 64)
+            whole2, _ = fit(scmos_pair(map2), fitter)
             k = 1
             y2, x2 = b2.y_corners[k] + 4, b2.x_corners[k] + 4
-            gain2[y2, x2] = 0
-            part2, _ = fit(scmos_pair(gain2), fitter)
+            map2[y2, x2] = 0
+            part2, _ = fit(scmos_pair(map2), fitter)
+            by_qe, _ = fit(scmos_pair(1.0f0, 0.0f0, map2), fitter)
+            @test [e.x for e in by_qe.emitters] == [e.x for e in part2.emitters]
+            @test [e.σ_x for e in by_qe.emitters] == [e.σ_x for e in part2.emitters]
             covers = [
                 0 <= y2 - b2.y_corners[i] < box && 0 <= x2 - b2.x_corners[i] < box for i in 1:n
             ]
