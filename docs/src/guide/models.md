@@ -393,7 +393,7 @@ requirement its corners alone cannot show it.
 - a pair whose first ROI the registration maps entirely outside its second ROI, so that no
   position is in both;
 - a camera whose pixel edges are not evenly spaced, and counts that are not finite after the
-  camera calibration. (A pixel marked dead in the gain map or the `qe` map is left out of the fit.)
+  camera calibration. (A dead pixel, marked in one of the camera's maps, is left out of the fit.)
 
 `fit` warns, and fits every pair as given, when second ROIs are farther from where the
 registration puts the first ones than two ROIs each placed on the pixel that holds the

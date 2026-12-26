@@ -74,7 +74,8 @@ using GaussMLE: StaticArrays.SVector
         for pixel in ((6, 7), (1, 1)), raw in (0.0f0, 65535.0f0, NaN32),
                 (name, value, mark) in (
                     (:gain, 0.5f0, 0.0f0), (:gain, 0.5f0, NaN32), (:offset, 100.0f0, Inf32),
-                    (:qe, 0.8f0, 0.0f0), (:qe, 0.8f0, NaN32), (:readnoise, 1.0f0, Inf32),
+                    (:qe, 0.8f0, 0.0f0), (:qe, 0.8f0, NaN32),
+                    (:readnoise, 1.0f0, Inf32), (:readnoise, 1.0f0, NaN32),
                 )
             data = copy(batch.data)
             data[pixel..., :] .= raw
@@ -119,8 +120,8 @@ using GaussMLE: StaticArrays.SVector
             @test [e.σ_x for e in smld.emitters] == [e.σ_x for e in whole.emitters]
         end
 
-        # A dead pixel can have no read noise either; at any other pixel that is an error. A
-        # reader of camera files gives a pixel of stored gain 0 an infinite gain and read noise.
+        # A dead pixel can have any read noise: a reader of camera files gives one of stored
+        # gain 0 an infinite gain and read noise. At a live pixel a negative one is an error.
         with_noise(readnoise; calibration...) = SCMOSCamera(
             64, 64, 0.1f0, readnoise; offset = 100.0f0, gain = 0.5f0, calibration...
         )
@@ -137,12 +138,10 @@ using GaussMLE: StaticArrays.SVector
             @test [e.σ_x for e in unknown.emitters] == [e.σ_x for e in known.emitters]
             @test [e.pvalue for e in unknown.emitters] == [e.pvalue for e in known.emitters]
         end
-        for bad in (NaN32, -1.0f0, -Inf32)
-            elsewhere = with_noise(
-                marked(1.0f0, bad, (1, 2)); gain = marked(0.5f0, 0.0f0, (6, 7))
-            )
-            @test_throws "at row 1, column 2" fit_with(batch.data, elsewhere)
-        end
+        elsewhere = with_noise(
+            marked(1.0f0, -1.0f0, (1, 2)); gain = marked(0.5f0, 0.0f0, (6, 7))
+        )
+        @test_throws "-1.0 at row 1, column 2" fit_with(batch.data, elsewhere)
         for bad in (NaN32, Inf32, -1.0f0)
             @test_throws "read noise" fit_with(batch.data, with_noise(bad))
         end

@@ -376,8 +376,8 @@ The math is dimensionally consistent:
 - `src/psf_models.jl` - PSF model definitions (Gaussian, Astigmatic)
 - `src/psf_derivatives.jl` - PSF derivative computations
 - `src/camera_models.jl` - sCMOS calibration helpers (ADU to electrons). A pixel whose gain is
-  not finite and positive, whose offset is not finite, whose `qe` in a map is not finite and
-  positive, or whose read noise in a map is infinite, is left out of the fit on the host
+  not finite and positive, whose `qe` in a map is not finite and positive, or whose offset or read
+  noise is not finite, is left out of the fit on the host
   (`_mask_uncalibrated!` in `src/interface.jl`: variance 1e10, the count of its neighbors for the
   start, one degree of freedom less), for one and for two images
 - `src/devices.jl` - GPU detection and memory queries, GPU vendor interface; `_gpu_workgroup_size` fixes AMD launches at 64 (an unsized AMDGPU launch of a large batch hung on a Radeon 780M), CUDA sizes its own

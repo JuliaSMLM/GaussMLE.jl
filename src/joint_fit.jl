@@ -28,9 +28,10 @@ _joint_camera_kind(camera) = throw(ArgumentError("unsupported camera type $(type
 # gets must be finite: one beyond Float32 would otherwise come back as a fit.
 function _joint_view_data(batch::ROIBatch, view::Int)
     data = batch.data
-    validate_fit_input(data)
-    box = size(data, 1)
     camera = batch.camera
+    # A dead pixel of an SCMOSCamera may hold anything: the counts are checked below, without it
+    validate_fit_input(data; finite = !(camera isa SMLMData.SCMOSCamera))
+    box = size(data, 1)
     if camera isa SMLMData.SCMOSCamera
         _validate_calibration(camera, "view $view's camera")
         variance_map = extract_variance_map(camera, Float32)

@@ -124,8 +124,8 @@ else
             )
             # The corners enter the fit. Impossible pairs are refused: corners left at 1
             # map ROI 1 entirely outside ROI 2 here
-            view2(xc, yc = b2.y_corners; camera = cam2) =
-                ROIBatch(b2.data, xc, yc, frames, camera)
+            view2(xc, yc = b2.y_corners; camera = cam2, data = b2.data) =
+                ROIBatch(data, xc, yc, frames, camera)
             ones32 = fill(Int32(1), n)
             @test_throws "entirely outside ROI 2" fit(
                 (ROIBatch(b1.data, ones32, ones32, frames, cam1), view2(ones32, ones32)),
@@ -211,7 +211,7 @@ else
             @test GaussMLE._uniform_pixel_grid(exact)[2][1] ≈ 0.1
             # A gain that is not finite and positive, and counts that are not finite after
             # the camera calibration
-            scmos_pair(gain2, offset2 = 0.0f0, qe2 = 1.0f0) = (
+            scmos_pair(gain2, offset2 = 0.0f0, qe2 = 1.0f0, data2 = b2.data) = (
                 ROIBatch(
                     b1.data, b1.x_corners, b1.y_corners, frames,
                     SCMOSCamera(
@@ -225,7 +225,8 @@ else
                         Float32.(joint_edges(65, 64, 0.12)),
                         Float32.(joint_edges(1, 128, 0.12));
                         readnoise = 1.0f0, offset = offset2, gain = gain2, qe = qe2
-                    )
+                    ),
+                    data = data2
                 ),
             )
             @test fit(scmos_pair(1.0f0), fitter)[2].n_fits == n
@@ -245,6 +246,14 @@ else
             by_qe, _ = fit(scmos_pair(1.0f0, 0.0f0, map2), fitter)
             @test [e.x for e in by_qe.emitters] == [e.x for e in part2.emitters]
             @test [e.σ_x for e in by_qe.emitters] == [e.σ_x for e in part2.emitters]
+            # whatever the image holds there, which at a live pixel is an error
+            data2 = copy(b2.data)
+            data2[5, 5, k] = NaN
+            hole, _ = fit(scmos_pair(1.0f0, 0.0f0, map2, data2), fitter)
+            @test hole.emitters[k].x == part2.emitters[k].x
+            @test_throws "view 2: ROI 1 has the count NaN" fit(
+                scmos_pair(1.0f0, 0.0f0, 1.0f0, data2), fitter
+            )
             covers = [
                 0 <= y2 - b2.y_corners[i] < box && 0 <= x2 - b2.x_corners[i] < box for i in 1:n
             ]

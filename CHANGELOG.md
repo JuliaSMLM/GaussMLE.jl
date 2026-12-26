@@ -50,15 +50,14 @@ uncertainties and p-values of every model change.
   its limit of 5 pixels (or 0.3) came back as an ordinary result with a small uncertainty. So
   does a fit whose photon count ends on its bound: an empty ROI came back as a spot of 100 photons in
   the center of its box, with an uncertainty of 13.5 nm (11 pixels of 0.1 µm).
-- An sCMOS pixel whose gain is not finite and positive, or whose offset is not finite, is left out
-  of the fit, so a gain map can mark dead pixels with 0 or `NaN`. A pixel of zero gain counted as a
-  dark one: beside the center of a 1,000-photon spot it moved the position by 14 nm at a stated
-  uncertainty of 6 nm. A map of the quantum efficiency marks pixels the same way; the fit did not
-  read it, so a hot pixel marked only there stayed in. An infinite read noise in a map still leaves
-  its pixel out, and now out of the p-value too. A marked pixel may have a read noise of `NaN`, which
-  is refused at any other pixel. A ROI with more than half of its pixels left out has a p-value of 0
-  and infinite uncertainties; a camera with such a gain or offset as its one number is refused, and
-  one number for the quantum efficiency has no effect.
+- A dead pixel of an sCMOS camera is left out of the fit, whatever the image holds there. The
+  camera's maps mark it: a gain or a quantum efficiency that is not finite and positive, such as 0 or
+  `NaN`, or an offset or a read noise that is not finite. 0.4.2 left out a pixel of infinite read
+  noise only. A pixel of zero gain counted as a dark one: beside the center of a 1,000-photon spot it
+  moved the position by 14 nm at a stated uncertainty of 6 nm. A map of the quantum efficiency was
+  not read, so a hot pixel marked only there stayed in. A ROI with more than half of its pixels left
+  out has a p-value of 0 and infinite uncertainties. A camera with such a gain, offset or read noise
+  as its one number is refused; one number for the quantum efficiency has no effect.
 - `generate_roi_batch` takes a pixel marked with `NaN` in a map of the quantum efficiency as one that
   detects nothing; it stopped with a `DomainError`.
 - `fit` warns about negative counts with an `IdealCamera`. After a background is subtracted the
@@ -159,9 +158,9 @@ uncertainties and p-values of every model change.
   The frees CUDA.jl defers (a GPU without stream-ordered frees, a fit on the per-thread
   stream) are released too.
 
-- A read-noise variance map, or a camera's read noise at a pixel that is not marked dead, must be
-  finite and non-negative; `fit` throws an `ArgumentError` where the kernel threw or returned nonsense. So must a
-  photon or background lower bound in user constraints be at least 0; a negative one could
+- A read-noise variance map must be finite and non-negative, and the read noise of a camera's live
+  pixels non-negative; `fit` throws an `ArgumentError` where the kernel threw or returned nonsense.
+  So must a photon or background lower bound in user constraints be at least 0; a negative one could
   make the fit take the log of a negative number, which threw on the CPU.
 - `fit` refuses bounds in `constraints` that are in reverse order or NaN, and a step limit
   that is not positive (unless the parameter is held fixed), with an `ArgumentError` that
