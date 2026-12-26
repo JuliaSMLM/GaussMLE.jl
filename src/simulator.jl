@@ -349,8 +349,9 @@ function _generate_single_roi!(
         # Calibration maps are (rows, columns) = (y, x), as the camera and the fit index them
         cam_i = i + y_corner - 1
         cam_j = j + x_corner - 1
-        # A pixel marked dead in the map (as the fit reads it) detects nothing
-        qe = _marks_no_pixel(camera.qe, cam_i, cam_j) ? _at(camera.qe, cam_i, cam_j) : 0
+        qe = camera.qe isa Number ? camera.qe : camera.qe[cam_i, cam_j]
+        # A pixel marked dead in the map (`_live_pixels`) detects nothing
+        camera.qe isa Number || _positive_finite(qe) || (qe = zero(qe))
         signal_electrons = Float32(_poisson_counts(expected_photons, params, qe))
 
         # Add readout noise (Gaussian, in electrons)

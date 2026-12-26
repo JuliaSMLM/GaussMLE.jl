@@ -146,6 +146,32 @@ using GaussMLE: StaticArrays.SVector
             @test_throws "read noise" fit_with(batch.data, with_noise(bad))
         end
 
+        # Whatever the read noise at a dead pixel, also where no ROI lies
+        for pixel in ((6, 7), (40, 40)), noise in (1.0f20, floatmax(Float32))
+            camera = with_noise(
+                marked(1.0f0, noise, pixel); gain = marked(0.5f0, 0.0f0, pixel)
+            )
+            smld, info = fit_with(batch.data, camera)
+            @test info.n_converged == n && all(e -> isfinite(e.σ_x), smld.emitters)
+        end
+
+        # A camera and images in whole numbers: the value that stands in for a dead pixel at the
+        # start is a mean, which is none
+        counts = round.(Int, (batch.data .- 100) ./ 2)
+        whole_numbers(; maps...) =
+            SCMOSCamera(64, 64, 1, 1; offset = 100, gain = 1, qe = 1, maps...)
+        mask = ones(Int, 64, 64)
+        mask[6, 7] = 0
+        fits = map(((; gain = mask), (; qe = mask))) do maps
+            data = ROIBatch(
+                counts .+ 100, batch.x_corners, batch.y_corners, batch.frame_indices,
+                whole_numbers(; maps...)
+            )
+            fit(data; psf_model = GaussianXYNB(1.3f0), backend = :cpu)[1].emitters
+        end
+        @test [e.x for e in fits[1]] == [e.x for e in fits[2]]
+        @test all(e -> isfinite(e.σ_x), fits[2])
+
         # One number for the whole camera leaves no pixel to fit
         nothing_left(; gain = 0.5f0, offset = 100.0f0) = ROIBatch(
             pair.data, pair.x_corners, pair.y_corners, pair.frame_indices,

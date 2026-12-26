@@ -36,8 +36,9 @@ uncertainties and p-values of every model change.
   0.4.2 took exactly k steps. Its default is 100;
   a fit stops earlier once converged. `iterations = 20`, the 0.4.2 default that scripts
   and packages often pass explicitly, is now a cap that some fits reach before converging:
-  on simulated astigmatic ROIs of 300 photons up to 11 % of the fits, 0.6 µm from focus, need
-  more than 20 passes. Drop an explicit `iterations = 20` and take the default.
+  on simulated astigmatic ROIs of 300 photons, 0.6 µm from focus, up to 11 % of the fits need more
+  than 20 passes, depending on the calibration and the background. Drop an explicit
+  `iterations = 20` and take the default.
 - `GaussMLEFitInfo.n_converged` counts the fits that met the convergence test (it equaled
   `n_fits` before). A fit that reaches the cap keeps its CRLB. A model fitted from several
   starts counts as converged when the start it keeps did.
@@ -51,15 +52,14 @@ uncertainties and p-values of every model change.
   does a fit whose photon count ends on its bound: an empty ROI came back as a spot of 100 photons in
   the center of its box, with an uncertainty of 13.5 nm (11 pixels of 0.1 µm).
 - A dead pixel of an sCMOS camera is left out of the fit, whatever the image holds there. The
-  camera's maps mark it: a gain or a quantum efficiency that is not finite and positive, such as 0 or
-  `NaN`, or an offset or a read noise that is not finite. 0.4.2 left out a pixel of infinite read
-  noise only. A pixel of zero gain counted as a dark one: beside the center of a 1,000-photon spot it
-  moved the position by 14 nm at a stated uncertainty of 6 nm. A map of the quantum efficiency was
-  not read, so a hot pixel marked only there stayed in. A ROI with more than half of its pixels left
-  out has a p-value of 0 and infinite uncertainties. A camera with such a gain, offset or read noise
-  as its one number is refused; one number for the quantum efficiency has no effect.
-- `generate_roi_batch` takes a pixel marked with `NaN` in a map of the quantum efficiency as one that
-  detects nothing; it stopped with a `DomainError`.
+  camera's maps mark it: a gain or a quantum efficiency that is not finite and positive, such as 0
+  or `NaN`, or an offset or a read noise that is not finite. 0.4.2 gave only a pixel of infinite
+  read noise no weight, and a saturated one still moved the fit through its start. A pixel of zero
+  gain counted as a dark one: beside the center of a 1,000-photon spot it moved the position by
+  14 nm at a stated uncertainty of 6 nm. A map of the quantum efficiency was not read, so a hot
+  pixel marked only there stayed in. A ROI with more than half of its pixels left out has a p-value
+  of 0 and infinite uncertainties. A camera with such a gain, offset or read noise as its one
+  number is refused; one number for the quantum efficiency has no effect.
 - `fit` warns about negative counts with an `IdealCamera`. After a background is subtracted the
   uncertainties are too small (0.71 of the scatter at 300 photons, 5 photons per pixel subtracted
   and 1 left); adding it back before the fit makes them right.

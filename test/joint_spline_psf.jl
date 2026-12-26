@@ -211,7 +211,7 @@ else
             @test GaussMLE._uniform_pixel_grid(exact)[2][1] ≈ 0.1
             # A gain that is not finite and positive, and counts that are not finite after
             # the camera calibration
-            scmos_pair(gain2, offset2 = 0.0f0, qe2 = 1.0f0, data2 = b2.data) = (
+            scmos_pair(gain2, offset2 = 0.0f0, qe2 = 1.0f0, data2 = b2.data, noise2 = 1.0f0) = (
                 ROIBatch(
                     b1.data, b1.x_corners, b1.y_corners, frames,
                     SCMOSCamera(
@@ -224,7 +224,7 @@ else
                     camera = SCMOSCamera(
                         Float32.(joint_edges(65, 64, 0.12)),
                         Float32.(joint_edges(1, 128, 0.12));
-                        readnoise = 1.0f0, offset = offset2, gain = gain2, qe = qe2
+                        readnoise = noise2, offset = offset2, gain = gain2, qe = qe2
                     ),
                     data = data2
                 ),
@@ -234,6 +234,9 @@ else
             @test_throws "view 2's camera's gain" fit(scmos_pair(NaN32), fitter)
             @test_throws "view 2's camera's offset" fit(scmos_pair(1.0f0, NaN32), fitter)
             @test_throws "view 2: ROI 1 has the count" fit(scmos_pair(1.0f38), fitter)
+            @test_throws "view 2's camera read noise -1.0" fit(
+                scmos_pair(1.0f0, 0.0f0, 1.0f0, b2.data, -1.0f0), fitter
+            )
             # One pixel of the second image marked dead, in the gain map or in that of the
             # quantum efficiency, is left out of the fits: the ROIs that cover it keep their
             # fit, and the others do not change

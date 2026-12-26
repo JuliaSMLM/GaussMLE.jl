@@ -24,7 +24,7 @@ _joint_camera_kind(camera) = throw(ArgumentError("unsupported camera type $(type
 # View `view`'s data for the kernel, `(data, variance_map, masked)`: raw counts for an
 # IdealCamera (Poisson; the map is unused), electrons and the read-noise variance map for an
 # SCMOSCamera (the ROIs lie on the camera: `_validate_pair_geometry`), and the number of pixels
-# without a calibration in each ROI, or `nothing` (`_mask_uncalibrated!`). The counts the kernel
+# that are dead in each ROI, or `nothing` (`_mask_dead!`). The counts the kernel
 # gets must be finite: one beyond Float32 would otherwise come back as a fit.
 function _joint_view_data(batch::ROIBatch, view::Int)
     data = batch.data
@@ -34,10 +34,13 @@ function _joint_view_data(batch::ROIBatch, view::Int)
     box = size(data, 1)
     if camera isa SMLMData.SCMOSCamera
         _validate_calibration(camera, "view $view's camera")
-        variance_map = extract_variance_map(camera, Float32)
-        electrons = to_electrons(data, camera, batch.x_corners, batch.y_corners)
-        masked = _mask_uncalibrated!(electrons, variance_map, batch)
-        counts = convert(Array{Float32, 3}, electrons)
+        live = _live_pixels(camera)
+        variance_map = extract_variance_map(camera, Float32, live; what = "view $view's camera")
+        counts = convert(
+            Array{Float32, 3},
+            to_electrons(data, camera, batch.x_corners, batch.y_corners)
+        )
+        masked = _mask_dead!(counts, live, batch)
     else
         variance_map = zeros(Float32, box, box)
         masked = nothing
