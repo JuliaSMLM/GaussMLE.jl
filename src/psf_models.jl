@@ -48,7 +48,7 @@ julia> fitter = GaussMLEConfig(psf_model = psf);
 # Note
 PSF width is specified in physical units (microns) for camera-independence.
 Internally converted to pixels based on camera pixel size during fitting.
-Give it as a `Float32` (`0.13f0`): a `Float64` model cannot be fitted.
+Any real number will do (`0.13`, `0.13f0`); fits run in `Float32`.
 """
 struct GaussianXYNB{T} <: PSFModel{4, T}
     σ::T  # Microns
@@ -152,8 +152,8 @@ z can fit the same image: set the z bounds to the calibrated range (see the Mode
 
 Spatial calibration parameters are specified in microns for camera-independence.
 Internally, x, y and lateral widths use pixels; z, γ and d remain in microns.
-Ax, Ay, Bx and By are dimensionless. Build it as `AstigmaticXYZNB{Float32}`: a `Float64`
-model cannot be fitted.
+Ax, Ay, Bx and By are dimensionless. Any real numbers will do, with or without the type in
+braces; fits run in `Float32`.
 
 # See also
 The astigmatic PSF model is described in Huang et al., Science 319, 810-813 (2008).
@@ -172,6 +172,28 @@ struct AstigmaticXYZNB{T} <: PSFModel{5, T}
         return new{T}(T(σx₀), T(σy₀), T(Ax), T(Ay), T(Bx), T(By), T(γ), T(d))
     end
 end
+
+function AstigmaticXYZNB(
+        σx₀::Real, σy₀::Real, Ax::Real, Ay::Real, Bx::Real, By::Real, γ::Real, d::Real
+    )
+    values = promote(σx₀, σy₀, Ax, Ay, Bx, By, γ, d)
+    return AstigmaticXYZNB{float(eltype(values))}(values...)
+end
+
+# The model as fits need it. The kernels run in Float32 and take a model of that type only.
+_float32_model(psf::PSFModel{N, Float32}) where {N} = psf
+_float32_model(psf::GaussianXYNB) = GaussianXYNB{Float32}(psf.σ)
+_float32_model(::GaussianXYNBS) = GaussianXYNBS{Float32}()
+_float32_model(::GaussianXYNBSXSY) = GaussianXYNBSXSY{Float32}()
+_float32_model(psf::AstigmaticXYZNB) = AstigmaticXYZNB{Float32}(
+    psf.σx₀, psf.σy₀, psf.Ax, psf.Ay, psf.Bx, psf.By, psf.γ, psf.d
+)
+_float32_model(psf::PSFModel{N, T}) where {N, T} = throw(
+    ArgumentError(
+        "fits run in Float32, and $(nameof(typeof(psf))) is a PSFModel{$N, $T}: make it a \
+        PSFModel{$N, Float32}"
+    )
+)
 
 # Parameter type aliases
 const Params{N} = SVector{N, Float32}
@@ -297,7 +319,8 @@ GaussianXYNB(σ=1.3)
 ```
 """
 function to_pixel_units(psf::GaussianXYNB{T}, pixel_size::Real) where {T}
-    return GaussianXYNB{T}(psf.σ / T(pixel_size))
+    F = float(T)  # a width in whole numbers is not whole in pixels
+    return GaussianXYNB{F}(psf.σ / F(pixel_size))
 end
 
 # GaussianXYNBS and GaussianXYNBSXSY have no fixed parameters - no conversion needed
@@ -317,17 +340,22 @@ function to_pixel_units(psf::PSFModel, pixel_size_x::Real, pixel_size_y::Real)
         )
     )
 end
-to_pixel_units(psf::GaussianXYNB{T}, pixel_size_x::Real, pixel_size_y::Real) where {T} =
-    GaussianXYNBRect{T}(psf.σ / T(pixel_size_x), psf.σ / T(pixel_size_y))
+function to_pixel_units(
+        psf::GaussianXYNB{T}, pixel_size_x::Real, pixel_size_y::Real
+    ) where {T}
+    F = float(T)
+    return GaussianXYNBRect{F}(psf.σ / F(pixel_size_x), psf.σ / F(pixel_size_y))
+end
 to_pixel_units(::GaussianXYNBS{T}, pixel_size_x::Real, pixel_size_y::Real) where {T} =
-    GaussianXYNBSRect{T}(pixel_size_x / pixel_size_y)
+    GaussianXYNBSRect{float(T)}(pixel_size_x / pixel_size_y)
 to_pixel_units(psf::GaussianXYNBSXSY, pixel_size_x::Real, pixel_size_y::Real) = psf
 function to_pixel_units(
         psf::AstigmaticXYZNB{T}, pixel_size_x::Real, pixel_size_y::Real
     ) where {T}
-    return AstigmaticXYZNB{T}(
-        psf.σx₀ / T(pixel_size_x),  # Lateral width: microns → pixels
-        psf.σy₀ / T(pixel_size_y),  # Lateral width: microns → pixels
+    F = float(T)
+    return AstigmaticXYZNB{F}(
+        psf.σx₀ / F(pixel_size_x),  # Lateral width: microns → pixels
+        psf.σy₀ / F(pixel_size_y),  # Lateral width: microns → pixels
         psf.Ax,        # Dimensionless
         psf.Ay,        # Dimensionless
         psf.Bx,        # Dimensionless

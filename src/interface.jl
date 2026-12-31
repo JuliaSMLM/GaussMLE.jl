@@ -189,7 +189,7 @@ functional.
 
 # Fields
 - `backend::Symbol`: Compute backend (`:cpu`, `:gpu`, or `:auto`)
-- `psf_model::P<:PSFModel`: Point spread function model
+- `psf_model::P<:PSFModel`: Point spread function model, its numbers in `Float32`
 - `iterations::Int`: Cap on the pixel passes of each fit start (the `iterations` keyword
   below)
 - `constraints::PC<:Union{Nothing, ParameterConstraints}`: Parameter bounds and step limits;
@@ -306,7 +306,7 @@ function GaussMLEConfig(;
     backend in (:cpu, :gpu, :auto) || error("backend must be :cpu, :gpu, or :auto")
 
     return GaussMLEConfig(
-        backend, psf_model, iterations, constraints, batch_size,
+        backend, _float32_model(psf_model), iterations, constraints, batch_size,
         Float64(auto_timeout), Float64(gpu_timeout), on_wait
     )
 end

@@ -4,8 +4,8 @@ GaussMLE.jl provides six PSF model types, including `SplinePSFModel` for calibra
 tabulated or learned 3D PSFs. All models run on CPU and GPU. Each differs in which
 parameters are fitted versus fixed.
 
-Write the numbers of a Gaussian or astigmatic model as `Float32` (`0.13f0`): a `Float64` model
-cannot be fitted. The examples on this page fit `batch`, for which you can simulate ROIs:
+The numbers of a model may have any real type (`0.13` or `0.13f0`); fits run in `Float32`. The
+examples on this page fit `batch`, for which you can simulate ROIs:
 
 ```julia
 using GaussMLE

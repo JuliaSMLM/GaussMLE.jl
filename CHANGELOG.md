@@ -7,6 +7,14 @@ Releases before this file are described on the GitHub releases page.
 
 ## [Unreleased]
 
+### Fixed
+
+- A PSF model takes any real numbers. `GaussianXYNB(0.13)` could be built but not fitted: `fit`
+  stopped with a `MethodError` from inside the package, and only `GaussianXYNB(0.13f0)` worked.
+  The same held for the other Gaussian models and `AstigmaticXYZNB` with a type other than
+  `Float32`. `AstigmaticXYZNB(...)` no longer needs the type in braces, and `generate_roi_batch`
+  takes a width given in whole numbers.
+
 ## [0.5.0] - 2026-12-25
 
 ### Changed: what existing settings and outputs mean
