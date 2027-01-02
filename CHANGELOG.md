@@ -7,6 +7,8 @@ Releases before this file are described on the GitHub releases page.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 ### Changed: what existing settings and outputs mean
 
 The way `fit` is called is unchanged (apart from the `device` keyword, removed below), but
@@ -34,8 +36,9 @@ uncertainties and p-values of every model change.
   0.4.2 took exactly k steps. Its default is 100;
   a fit stops earlier once converged. `iterations = 20`, the 0.4.2 default that scripts
   and packages often pass explicitly, is now a cap that some fits reach before converging:
-  on simulated low-count astigmatic ROIs (300 to 500 photons) up to 5 % of the fits need
-  more than 20 passes. Drop an explicit `iterations = 20` and take the default.
+  on simulated astigmatic ROIs of 300 photons, 0.6 µm from focus, up to 11 % of the fits need more
+  than 20 passes, depending on the calibration and the background. Drop an explicit
+  `iterations = 20` and take the default.
 - `GaussMLEFitInfo.n_converged` counts the fits that met the convergence test (it equaled
   `n_fits` before). A fit that reaches the cap keeps its CRLB. A model fitted from several
   starts counts as converged when the start it keeps did.
@@ -46,19 +49,22 @@ uncertainties and p-values of every model change.
 - A fit whose x, y, z or fitted width ends on a bound, or whose Fisher matrix is singular to
   working precision, reports infinite uncertainties and zero covariances. A width stopped at
   its limit of 5 pixels (or 0.3) came back as an ordinary result with a small uncertainty. So
-  does a fit whose photon count ends on its bound: an empty ROI came back as a spot of 1 photon in
-  the center of its box, with an uncertainty of 178 nm (11 pixels of 0.1 µm) and a p-value of 1.
-- An sCMOS pixel whose gain is not finite and positive, or whose offset is not finite, is left out
-  of the fit, so a gain map can mark dead pixels with 0 or `NaN`. A pixel of zero gain counted as a
-  dark one: beside the center of a 1,000-photon spot it moved the position by 14 nm at a stated
-  uncertainty of 6 nm, with a p-value near 1. A ROI with more than half of its pixels left out has a
-  p-value of 0 and infinite uncertainties; a camera with such a gain or offset as its one number
-  is refused.
+  does a fit whose photon count ends on its bound: an empty ROI came back as a spot of 100 photons in
+  the center of its box, with an uncertainty of 13.5 nm (11 pixels of 0.1 µm).
+- A dead pixel of an sCMOS camera is left out of the fit, whatever the image holds there. The
+  camera's maps mark it: a gain or a quantum efficiency that is not finite and positive, such as 0
+  or `NaN`, or an offset or a read noise that is not finite. 0.4.2 gave only a pixel of infinite
+  read noise no weight, and a saturated one still moved the fit through its start. A pixel of zero
+  gain counted as a dark one: beside the center of a 1,000-photon spot it moved the position by
+  14 nm at a stated uncertainty of 6 nm. A map of the quantum efficiency was not read, so a hot
+  pixel marked only there stayed in. A ROI with more than half of its pixels left out has a p-value
+  of 0 and infinite uncertainties. A camera with such a gain, offset or read noise as its one
+  number is refused; one number for the quantum efficiency has no effect.
 - `fit` warns about negative counts with an `IdealCamera`. After a background is subtracted the
   uncertainties are too small (0.71 of the scatter at 300 photons, 5 photons per pixel subtracted
   and 1 left); adding it back before the fit makes them right.
-- `fit` and `generate_roi_batch` refuse a camera whose pixels are not evenly spaced; one column of
-  another width put positions up to 20 nm off on a 64-pixel camera.
+- `fit` and `generate_roi_batch` refuse a camera whose pixels are not evenly spaced; one column
+  0.05 µm wider than the others put the positions beyond it 50 nm off.
 - `generate_roi_batch` throws an `ArgumentError` for parameters that give a pixel a negative or
   non-finite expected count, which became a count of 0, and for an `n_rois` that differs from the
   number of columns of `true_params`, which was ignored.
@@ -86,7 +92,9 @@ uncertainties and p-values of every model change.
 - SMLMData must be 0.7.2 or later (0.4.2 allowed 0.7.0): the camera types come from SMLMCore
   from that version on.
 - Invalid input fails at once: an sCMOS ROI that reaches beyond the camera's sensor throws
-  an `ArgumentError`, and under `backend = :gpu` a request that no idle GPU can hold
+  an `ArgumentError`, and so do a photon or background lower bound below 0 (give 0 instead of
+  `-Inf` or a negative number, which 0.4.2 accepted) and a step limit of 0 (to hold a parameter,
+  give equal bounds). Under `backend = :gpu` a request that no idle GPU can hold
   errors instead of waiting (even with `gpu_timeout = Inf`), as does a third one-ROI
   out-of-memory failure in a row.
 - `GaussMLEFitInfo.memory_per_batch` also counts the covariances, the Pearson statistics,
@@ -150,9 +158,9 @@ uncertainties and p-values of every model change.
   The frees CUDA.jl defers (a GPU without stream-ordered frees, a fit on the per-thread
   stream) are released too.
 
-- A read-noise variance map, or a camera's read noise, must be finite and non-negative;
-  `fit` throws an `ArgumentError` where the kernel threw or returned nonsense. So must a
-  photon or background lower bound in user constraints be at least 0; a negative one could
+- A read-noise variance map must be finite and non-negative, and the read noise of a camera's live
+  pixels non-negative; `fit` throws an `ArgumentError` where the kernel threw or returned nonsense.
+  So must a photon or background lower bound in user constraints be at least 0; a negative one could
   make the fit take the log of a negative number, which threw on the CPU.
 - `fit` refuses bounds in `constraints` that are in reverse order or NaN, and a step limit
   that is not positive (unless the parameter is held fixed), with an `ArgumentError` that
@@ -195,7 +203,7 @@ uncertainties and p-values of every model change.
 - The lowest StatsAPI version allowed is 1.1, the first that defines `fit`. With 1.0, which was
   allowed before, `GaussMLE.fit` was a function of its own, not a method of `StatsAPI.fit`.
 - Documentation: the bead calibration of `AstigmaticXYZNB` was three lines without code, and
-  followed as written it put dye spots up to 62 nm too close to focus in simulations, because
+  followed as written it put dye spots up to 61 nm too close to focus in simulations, because
   the Gaussian widths of a real spot depend on its background per photon. The 3D page now
   matches the bead images to the dye, finds the height of focus, checks the heights on the
   beads, says when `σ_z` is the scatter, and shows the spline fit, which needs no matching.

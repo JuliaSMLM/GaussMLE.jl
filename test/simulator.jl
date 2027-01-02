@@ -85,6 +85,16 @@ using Test, GaussMLE, SMLMData, Statistics
         @test_throws "expected count" generate_roi_batch(
             blind, psf; true_params = [6; 6; -100; 8;;], corners = Int32[1; 1;;]
         )
+        # a pixel marked dead in the map detects nothing: only offset and read noise are left
+        for mark in (0.0f0, NaN32)
+            qe[6, 6] = mark
+            marked = SCMOSCamera(128, 128, 0.1f0, fill(1.0f-3, 128, 128); offset = 100.0f0, qe)
+            roi = generate_roi_batch(
+                marked, psf; true_params = [6; 6; 1000; 10;;], corners = Int32[1; 1;;]
+            ).data
+            @test roi[6, 6, 1] ≈ 100 atol = 0.1
+            @test roi[6, 7, 1] > 120
+        end
         dark = generate_roi_batch(camera, psf; true_params = [6; 6; 0; 0;;])
         @test all(iszero, dark.data)
         # 100 ROIs asked for, parameters for one: one came back

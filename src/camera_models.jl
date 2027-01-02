@@ -61,7 +61,7 @@ function to_electrons(
                 gain_val = camera.gain isa Real ? camera.gain : camera.gain[cam_y, cam_x]
 
                 # Convert ADU → electrons
-                data_electrons[i, j, roi_idx] = _good_gain(gain_val) ?
+                data_electrons[i, j, roi_idx] = _positive_finite(gain_val) ?
                     (data_adu[i, j, roi_idx] - offset_val) * gain_val : NaN32
             end
         end

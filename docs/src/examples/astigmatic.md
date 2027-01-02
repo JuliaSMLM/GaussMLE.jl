@@ -215,7 +215,7 @@ background per photon. Beads are bright and have little of it, and a dye has mor
 measured on beads as recorded therefore do not hold for the dye. Three
 simulations of diffraction spots within 0.4 μm of focus show it: 1,500 photons on a background
 of 10 per pixel with an astigmatism of 0.4 rad, the same with 0.25 rad, and 800 photons on 20
-with 0.4 rad. The dye spots came out up to 35, 43 and 62 nm too close to focus, while the bead
+with 0.4 rad. The dye spots came out up to 33, 43 and 61 nm too close to focus, while the bead
 widths and their curves looked right. On spots drawn from the Gaussian model itself the error
 is below 2 nm.
 
@@ -348,9 +348,10 @@ end
 Use the range of heights in which the error is small enough for your question, and set the z
 bounds to it ([Models](@ref)). What is left here is mostly the curves' own misfit: their formula
 does not follow the widths of a diffraction spot exactly, and less so far from focus, so fit them
-no farther out than the movie needs. In the three simulations above, the largest error of the
-dye spots was then 16, 15 and 12 nm. Spots with a different background per photon than the one
-you matched keep part of the error: up to 24 nm at half the photons and 28 nm at twice.
+no farther out than the movie needs. In the three simulations above, with four sets of bead images
+each, the largest error of the dye spots was then 11 to 20, 11 to 15 and 8 to 9 nm. Spots with a
+different background per photon than the one you matched keep part of the error: up to 22 nm at
+half the photons and 33 nm at twice.
 
 The heights are those of the bead above the focal plane, not of the stage. With an oil objective
 and a sample in water the two do not move by the same distance, and this recipe does not correct
@@ -364,9 +365,9 @@ calibration. The same three simulations, at nine heights within 0.4 μm of focus
 
 | Fit | Spots | Scatter of z / `σ_z` | Fits with `pvalue` < 0.05 |
 |-----|-------|----------------------|---------------------------|
-| `AstigmaticXYZNB`, matched | drawn from the model | 0.94 to 1.05 | 4 to 5 % |
-| `AstigmaticXYZNB`, matched | diffraction, 1,500 photons on 10 | 1.04 to 1.59 | 29 to 66 % |
-| `AstigmaticXYZNB`, matched | diffraction, 800 photons on 20 | 1.09 to 1.47 | 8 to 14 % |
+| `AstigmaticXYZNB`, matched | drawn from the model | 0.94 to 1.08 | 4 to 6 % |
+| `AstigmaticXYZNB`, matched | diffraction, 1,500 photons on 10 | 1.01 to 1.66 | 29 to 66 % |
+| `AstigmaticXYZNB`, matched | diffraction, 800 photons on 20 | 1.07 to 1.49 | 8 to 14 % |
 | `SplinePSFModel` | diffraction, all three | 0.96 to 1.05 | 4 to 6 % |
 
 The scatter exceeds `σ_z` most near ±0.2 μm. `σ_x` and `σ_y` were right to 8 % in every row.

@@ -45,6 +45,9 @@ smld, info = fit(batch, GaussMLEConfig(
 
 # Output: positions and CRLB uncertainties in μm
 smld.emitters[1].x, smld.emitters[1].σ_x
+
+# A fit that measured nothing, as in an empty ROI, has infinite uncertainties: leave it out
+good = @filter(smld, σ_x < 0.020)
 ```
 
 Your own ROIs go in as `ROIBatch(data, x_corners, y_corners, frames, camera)`, with `data[y, x, roi]` in photoelectrons for an `IdealCamera` (camera counts for an `SCMOSCamera`) and corners counted from 1; the [guide](https://JuliaSMLM.github.io/GaussMLE.jl/dev/guide/getting_started/) has the details.
